@@ -20,6 +20,7 @@ def main():
         while True:
             try:
                 store.work_once(worker_id)
+                store.expire_agent_commands()
                 if inventory is None or inventory.done():
                     if inventory:
                         try:

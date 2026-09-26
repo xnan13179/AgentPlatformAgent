@@ -22,3 +22,17 @@ jobs:
       - run: python -m pytest -q
       - run: python export_contracts.py
       - run: git diff --exit-code -- contracts
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.mod
+      - name: Agent tests and API restart integration
+        working-directory: agent
+        run: go test ./...
+      - name: Build Windows Agent
+        working-directory: agent
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: go build -trimpath -o ../.local/honeyagent-agent.exe .

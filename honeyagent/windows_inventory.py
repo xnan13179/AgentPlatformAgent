@@ -50,6 +50,7 @@ class InventoryStepView(Contract):
 
 
 class InventoryView(Contract):
+    agentId: UUID | None = None
     status: Literal['running', 'paused', 'completed', 'partial', 'cancelled']
     targets: list[str]
     executionPoint: str
@@ -61,7 +62,7 @@ class InventoryView(Contract):
 
 def preview_inventory(body, networks=None):
     if platform.system() != 'Windows':
-        raise ValueError('本机采集需要 API 与 Worker 同机运行在 Windows；远端 Agent 尚未接入')
+        raise ValueError('本机采集需要 API 与 Worker 同机运行在 Windows；其他机器请选择独立 Agent 采集入口')
     targets = expand_targets(body.targets)
     networks = allowed_networks() if networks is None else networks
     if not networks or any(not any(IPv4Address(ip) in n for n in networks) for ip in targets):

@@ -18,7 +18,7 @@ class InventoryStore:
         if not row:
             return None
         data = row.payload
-        return {key: data[key] for key in ['status', 'targets', 'executionPoint', 'steps']} | {
+        return {key: data[key] for key in ['status', 'targets', 'executionPoint', 'steps']} | {'agentId': data.get('agentId'),
             'processed': sum(s['status'] in ['completed', 'failed'] for s in data['steps']),
             'total': len(data['steps']), 'activeStep': data['lease']['step'] if data.get('lease') else None}
 
@@ -109,7 +109,7 @@ class InventoryStore:
                 with self.sessions.begin() as db:
                     run, row = db.get(Run, identifier), db.get(InventoryRun, identifier)
                     data = deepcopy(row.payload)
-                    if data['host'] != host or data['status'] not in ['running', 'paused']:
+                    if data.get('agentId') or data['host'] != host or data['status'] not in ['running', 'paused']:
                         continue
                     lease = data.get('lease')
                     if lease:

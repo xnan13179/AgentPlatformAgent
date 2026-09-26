@@ -48,7 +48,7 @@ class ExecutionPlan(Contract):
     steps: list[Step] = Field(min_length=6, max_length=6)
     evidence: list[Evidence] = Field(max_length=60)
     events: list[PlanEvent] = Field(max_length=3000)
-    executor: Literal["demo", "tcp-connect", "windows-local"]
+    executor: Literal["demo", "tcp-connect", "windows-local", "windows-agent"]
 
     @model_validator(mode="after")
     def validate_graph(self):

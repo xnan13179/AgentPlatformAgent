@@ -14,6 +14,8 @@ from .observations import ObservationInput, AnalysisRetry, ObservationPreview
 from .collection import CollectionInput, preview
 from .configuration import load_local_settings
 from .windows_inventory import InventoryInput, preview_inventory
+from .agent_routes import attach_agent_routes
+from fastapi.exceptions import RequestValidationError
 
 
 def create_app(database_url=None, token=None):
@@ -38,6 +40,15 @@ def create_app(database_url=None, token=None):
     def authorized(authorization: str = Header(default="")):
         if not hmac.compare_digest(authorization, "Bearer " + token):
             raise HTTPException(401, "访问令牌无效")
+
+    attach_agent_routes(app, store, authorized)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_, exc):
+        # Validation responses must never echo submitted credentials or raw evidence.
+        return JSONResponse(status_code=422, content={'detail': [
+            {'loc': list(error['loc']), 'msg': error['msg'], 'type': error['type']}
+            for error in exc.errors()[:10]]})
 
     @app.exception_handler(Conflict)
     async def conflict(_, exc):
@@ -64,7 +75,7 @@ def create_app(database_url=None, token=None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": "0.7.0", "executors": ["demo", "tcp-connect", *(['windows-local'] if platform.system() == 'Windows' else [])], "mode": "development"}
+        return {"status": "ok", "version": "0.7.0", "executors": ["demo", "tcp-connect", "windows-agent", *(['windows-local'] if platform.system() == 'Windows' else [])], "mode": "development"}
 
     @app.get("/api/v1/worker", dependencies=[Depends(authorized)], response_model=WorkerStatus)
     def worker():

@@ -1,5 +1,13 @@
 # AgentPlatformServer
 
+## 独立 Windows Agent：只读采集第一版
+
+新增 Go Agent 程序及专用身份/命令协议。客户端“服务端任务 → 执行节点”创建接入身份，在目标 Windows 机器运行 Agent 完成注册，再选择该节点下发采集任务。服务端不必与采集机器同机；原有 Worker 本机采集仍保留。完整构建、接入和恢复说明见 [agent/README.md](agent/README.md)。
+
+接入码有效 15 分钟；Agent 使用独立凭据，不能访问管理接口或其他节点任务。TLS 远程连接，Windows DPAPI 加密本机状态，逐步回传和原子保存，上传确认丢失可幂等重传。在线状态、身份撤销、60 秒命令期限和单步人工重试已经接入客户端。API/Worker 需重启以创建新增开发表 `agents`、`agent_commands`；正式数据库迁移仍待实现。
+
+本版仅实现网卡、路由、邻居缓存采集。尚无 mTLS、Windows 服务安装、自动升级或真实蜜点部署。Agent 不读取 Server `.env`，也不持有开发管理令牌和模型密钥。CI 在 Windows/Linux 运行 Go 单元测试与实际 Python API 重启联调，并交叉构建 Windows EXE。
+
 ## 0.7.0：真实 TCP 采集与可选模型分析
 
 在 API、Worker 各自终端使用同一授权白名单启动：`scripts/start-api.ps1 -AllowedCidrs '你的网段'`、`scripts/start-worker.ps1 -AllowedCidrs '你的网段'`。未配置白名单时真实采集入口拒绝创建任务。客户端“服务端任务 → 真实 TCP 采集”填写目标与端口，预检并确认后开始，最多 64 个 IPv4 目标、8 个端口。
@@ -8,7 +16,7 @@
 
 批次 AI 分析由独立通道运行。仅在启动任务时选择并允许发送观测后启用；API 与 Worker 启动时自动读取根目录 `.env` 中的 `SILICONFLOW_API_KEY` 和 `SILICONFLOW_MODEL`，也可由进程环境设置。默认本地规则分析。模型生成片段持续保存，失败可只重试分析，引用与结束状态校验不通过不会标记成功。真实密钥未用于自动测试。
 
-完整配置、超时与未实现范围见相邻 Doc 仓库 `milestones/0.7.0-tcp-collection.md`。API 的 `/api/v1/collections/preview` 只预检，`/api/v1/collections` 才创建采集任务。API/Worker 位于能访问目标网段的服务器，目前尚未实现远端 Go Agent。
+完整配置、超时与未实现范围见相邻 Doc 仓库 `milestones/0.7.0-tcp-collection.md`。API 的 `/api/v1/collections/preview` 只预检，`/api/v1/collections` 才创建采集任务。TCP 采集仍由能访问目标网段的 Worker 执行；独立 Go Agent 当前提供 Windows 表项采集，见上方新章节。
 
 ## Windows 本机网络采集
 
@@ -16,7 +24,7 @@
 
 采集器只读固定 Windows 网络命令，不主动探测、登录或修改主机；路由与 ARP 不生成物理直连关系。新增观测 `routes` 保存配置依据，ARP 保留接口与缓存状态。普通测试只使用合成记录。
 
-本模式的分析使用本地规则，不外发模型；独立远端 Agent 尚未实现。采集/归一化在 `windows_inventory.py`，状态与事务在 `inventory_store.py`，与客户端 UI 分离。升级需重启 API 与 Worker；新增开发表 `inventory_runs`，生产数据库仍需正式迁移。完整说明见 Doc `milestones/windows-local-inventory.md`。
+本模式的分析使用本地规则，不外发模型；独立 Agent 使用另一组接入与任务接口。采集/归一化在 `windows_inventory.py`，状态与事务在 `inventory_store.py`，与客户端 UI 分离。升级需重启 API 与 Worker；新增开发表 `inventory_runs`，生产数据库仍需正式迁移。完整说明见 Doc `milestones/windows-local-inventory.md`。
 
 ## 本机模型配置
 

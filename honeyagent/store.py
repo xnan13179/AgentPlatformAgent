@@ -10,6 +10,7 @@ from . import engine as workflow
 from .observation_store import ObservationStore
 from .collection_store import CollectionStore
 from .inventory_store import InventoryStore
+from .agent_store import AgentStore
 
 
 class Conflict(Exception):
@@ -87,7 +88,26 @@ class InventoryRun(Base):
     payload: Mapped[dict] = mapped_column(JSON)
 
 
-class Store(ObservationStore, CollectionStore, InventoryStore):
+class Agent(Base):
+    __tablename__ = 'agents'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    last_seen: Mapped[float] = mapped_column(Float)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class AgentCommandRow(Base):
+    __tablename__ = 'agent_commands'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(String(36), index=True)
+    run_id: Mapped[str] = mapped_column(String(36), index=True)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    expires: Mapped[float] = mapped_column(Float)
+    payload: Mapped[dict] = mapped_column(JSON)
+    digest: Mapped[str] = mapped_column(String(64))
+
+
+class Store(ObservationStore, CollectionStore, InventoryStore, AgentStore):
     def __init__(self, url="sqlite:///.local/control-plane.db", clock=time.time):
         if url.startswith("sqlite:///") and url != "sqlite:///:memory:":
             Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
@@ -164,7 +184,7 @@ class Store(ObservationStore, CollectionStore, InventoryStore):
                 if run.version != body.expectedVersion:
                     raise Conflict("任务版本已变化，请刷新后重试")
                 at = self.clock()
-                if run.payload['executor'] == 'windows-local':
+                if run.payload['executor'] in ['windows-local', 'windows-agent']:
                     plan = self.inventory_control(db, run, body, at)
                 else:
                     plan = self.collection_control(db, run, body, at) if run.payload['executor'] == 'tcp-connect' else workflow.command(run.payload, body, at)

@@ -1,0 +1,5 @@
+{
+  "discovery": "$adapters = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop)\n@(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop | Select-Object -First 501 | ForEach-Object {\n $ip = $_; $adapter = $adapters | Where-Object { $_.ifIndex -eq $ip.InterfaceIndex } | Select-Object -First 1\n [pscustomobject]@{ ip=$ip.IPAddress; prefix=[int]$ip.PrefixLength; interface=[int]$ip.InterfaceIndex; name=([string]$ip.InterfaceAlias).Substring(0,[Math]::Min(80,([string]$ip.InterfaceAlias).Length)); mac=[string]$adapter.MacAddress; state=[string]$ip.AddressState }\n})",
+  "services": "@(Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction Stop | Select-Object -First 501 | ForEach-Object {\n [pscustomobject]@{ interface=[int]$_.InterfaceIndex; destination=[string]$_.DestinationPrefix; nextHop=[string]$_.NextHop; metric=[int]$_.RouteMetric }\n})",
+  "connections": "@(Get-NetNeighbor -AddressFamily IPv4 -ErrorAction Stop | Select-Object -First 501 | ForEach-Object {\n [pscustomobject]@{ interface=[int]$_.InterfaceIndex; ip=[string]$_.IPAddress; mac=[string]$_.LinkLayerAddress; state=[string]$_.State }\n})"
+}
