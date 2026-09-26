@@ -14,12 +14,19 @@ def main():
     store = Store(os.environ.get("DATABASE_URL", "sqlite:///.local/control-plane.db"))
     worker_id = str(uuid4())
     logging.info("Worker started; TCP collection requires configured scope and an explicit collection task")
-    pool = ThreadPoolExecutor(max_workers=2)
-    collection, analysis = None, None
+    pool = ThreadPoolExecutor(max_workers=3)
+    collection, analysis, inventory = None, None, None
     try:
         while True:
             try:
                 store.work_once(worker_id)
+                if inventory is None or inventory.done():
+                    if inventory:
+                        try:
+                            inventory.result()
+                        except Exception:
+                            logging.error('Inventory iteration failed; saved claim will expire')
+                    inventory = pool.submit(store.inventory_once)
                 if collection is None or collection.done():
                     if collection:
                         try:

@@ -10,6 +10,14 @@
 
 完整配置、超时与未实现范围见相邻 Doc 仓库 `milestones/0.7.0-tcp-collection.md`。API 的 `/api/v1/collections/preview` 只预检，`/api/v1/collections` 才创建采集任务。API/Worker 位于能访问目标网段的服务器，目前尚未实现远端 Go Agent。
 
+## Windows 本机网络采集
+
+新增 `/api/v1/inventories/preview` 与 `/api/v1/inventories`，需要同机 Windows API / Worker 与 `HONEYAGENT_ALLOWED_CIDRS` 保存白名单。客户端先预检位置和范围，确认后按网卡、路由、邻居缓存三步执行。每步结果独立保存，暂停/取消/重启可恢复，失败步骤通过命令接口 `action=retry`、`stepId`、requestId、expectedVersion 单独重试，最多三次。
+
+采集器只读固定 Windows 网络命令，不主动探测、登录或修改主机；路由与 ARP 不生成物理直连关系。新增观测 `routes` 保存配置依据，ARP 保留接口与缓存状态。普通测试只使用合成记录。
+
+本模式的分析使用本地规则，不外发模型；独立远端 Agent 尚未实现。采集/归一化在 `windows_inventory.py`，状态与事务在 `inventory_store.py`，与客户端 UI 分离。升级需重启 API 与 Worker；新增开发表 `inventory_runs`，生产数据库仍需正式迁移。完整说明见 Doc `milestones/windows-local-inventory.md`。
+
 ## 本机模型配置
 
 首次使用时复制 `.env.example` 为 `.env`，填写密钥和完整模型 ID（例如 `Qwen/Qwen3-8B`）。已有 `.env` 不要覆盖。文件仅保留在本机、已被 Git 忽略；模板中的密钥为空。

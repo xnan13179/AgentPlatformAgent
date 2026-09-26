@@ -71,7 +71,7 @@ def test_preview_does_not_bypass_changed_state_and_legacy_replay_keeps_digest(se
     data = batch(clock, assets=[{'id': 'legacy', 'ip': '192.0.2.10'}])
     saved = submit(client, run, data).json()
     legacy = ObservationInput(**data).model_dump(mode='json', exclude_none=True)
-    legacy.pop('arp'); legacy.pop('fdb')
+    legacy.pop('arp'); legacy.pop('fdb'); legacy.pop('routes')
     with store.sessions() as db:
         assert db.get(ObservationBatch, (run['id'], data['batchId'])).digest == fingerprint(legacy)
     assert submit(client, run, {**data, 'arp': [], 'fdb': []}).json()['revision'] == saved['revision']

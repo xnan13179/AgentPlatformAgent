@@ -2,6 +2,7 @@ import asyncio
 import hmac
 import json
 import os
+import platform
 from contextlib import asynccontextmanager
 from uuid import UUID
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -12,6 +13,7 @@ from .store import Store, Conflict, Missing
 from .observations import ObservationInput, AnalysisRetry, ObservationPreview
 from .collection import CollectionInput, preview
 from .configuration import load_local_settings
+from .windows_inventory import InventoryInput, preview_inventory
 
 
 def create_app(database_url=None, token=None):
@@ -62,7 +64,7 @@ def create_app(database_url=None, token=None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": "0.7.0", "executors": ["demo", "tcp-connect"], "mode": "development"}
+        return {"status": "ok", "version": "0.7.0", "executors": ["demo", "tcp-connect", *(['windows-local'] if platform.system() == 'Windows' else [])], "mode": "development"}
 
     @app.get("/api/v1/worker", dependencies=[Depends(authorized)], response_model=WorkerStatus)
     def worker():
@@ -71,6 +73,14 @@ def create_app(database_url=None, token=None):
     @app.post('/api/v1/collections/preview', dependencies=[Depends(authorized)])
     def collection_preview(body: CollectionInput):
         return preview(body)
+
+    @app.post('/api/v1/inventories/preview', dependencies=[Depends(authorized)])
+    def inventory_preview(body: InventoryInput):
+        return preview_inventory(body)
+
+    @app.post('/api/v1/inventories', dependencies=[Depends(authorized)], response_model=RunView, response_model_exclude_none=True)
+    def create_inventory(body: InventoryInput):
+        return store.create_inventory(body)
 
     @app.post('/api/v1/collections', dependencies=[Depends(authorized)], response_model=RunView, response_model_exclude_none=True)
     def create_collection(body: CollectionInput):

@@ -35,7 +35,7 @@ class ObservationStore:
         from .store import Run, ObservationBatch, Missing, Conflict, fingerprint
         data = body.model_dump(mode='json', exclude_none=True)
         # Preserve fingerprints of pre-ARP/FDB batches on idempotent replay.
-        for key in ('arp', 'fdb'):
+        for key in ('arp', 'fdb', 'routes'):
             if not data[key]:
                 data.pop(key)
         digest = fingerprint(data)
@@ -67,6 +67,8 @@ class ObservationStore:
             raise ValueError('本次运行最多保存 300 台资产')
         if any(e['ip'] not in run.payload['scope'] for e in data.get('arp', [])):
             raise ValueError('ARP 地址超出已确认任务范围')
+        if any(e['nextHop'] != '0.0.0.0' and e['nextHop'] not in run.payload['scope'] for e in data.get('routes', [])):
+            raise ValueError('路由下一跳超出已确认任务范围')
         for record in evidence_records(data):
             if record['id'] in evidence_ids:
                 raise Conflict('证据 ID 已存在；重试请使用原 batchId')

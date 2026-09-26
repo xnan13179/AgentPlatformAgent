@@ -110,6 +110,104 @@
         }
       }
     },
+    "/api/v1/inventories/preview": {
+      "post": {
+        "summary": "Inventory Preview",
+        "operationId": "inventory_preview_api_v1_inventories_preview_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InventoryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventories": {
+      "post": {
+        "summary": "Create Inventory",
+        "operationId": "create_inventory_api_v1_inventories_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InventoryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/collections": {
       "post": {
         "summary": "Create Collection",
@@ -685,6 +783,37 @@
               }
             ],
             "title": "Vlan"
+          },
+          "interface": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interface"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Reachable",
+                  "Stale",
+                  "Delay",
+                  "Probe",
+                  "Permanent"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
           }
         },
         "additionalProperties": false,
@@ -954,7 +1083,8 @@
               "resume",
               "cancel",
               "configure",
-              "evidence"
+              "evidence",
+              "retry"
             ],
             "title": "Action"
           },
@@ -1237,7 +1367,8 @@
             "type": "string",
             "enum": [
               "demo",
-              "tcp-connect"
+              "tcp-connect",
+              "windows-local"
             ],
             "title": "Executor"
           }
@@ -1323,6 +1454,191 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "InventoryInput": {
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Requestid"
+          },
+          "conversationId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Conversationid"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Targets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requestId",
+          "conversationId",
+          "title",
+          "targets"
+        ],
+        "title": "InventoryInput"
+      },
+      "InventoryStepView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "attempts": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Attempts"
+          },
+          "observedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observedat"
+          },
+          "records": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Records"
+          },
+          "omitted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Omitted"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "attempts",
+          "observedAt",
+          "records",
+          "omitted",
+          "notes",
+          "error"
+        ],
+        "title": "InventoryStepView"
+      },
+      "InventoryView": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "completed",
+              "partial",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Targets"
+          },
+          "executionPoint": {
+            "type": "string",
+            "title": "Executionpoint"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/InventoryStepView"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Steps"
+          },
+          "processed": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Processed"
+          },
+          "total": {
+            "type": "integer",
+            "const": 3,
+            "title": "Total"
+          },
+          "activeStep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activestep"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "targets",
+          "executionPoint",
+          "steps",
+          "processed",
+          "total",
+          "activeStep"
+        ],
+        "title": "InventoryView"
+      },
       "ObservationInput": {
         "properties": {
           "batchId": {
@@ -1372,6 +1688,14 @@
             "type": "array",
             "maxItems": 500,
             "title": "Fdb"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/RouteEvidence"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Routes"
           }
         },
         "additionalProperties": false,
@@ -1646,6 +1970,53 @@
         ],
         "title": "PlanEvent"
       },
+      "RouteEvidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "observer": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Observer"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination"
+          },
+          "nextHop": {
+            "type": "string",
+            "title": "Nexthop"
+          },
+          "interface": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Interface"
+          },
+          "metric": {
+            "type": "integer",
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Metric"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "observer",
+          "destination",
+          "nextHop",
+          "interface",
+          "metric"
+        ],
+        "title": "RouteEvidence"
+      },
       "RunView": {
         "properties": {
           "id": {
@@ -1688,6 +2059,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/CollectionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inventory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InventoryView"
               },
               {
                 "type": "null"
@@ -1754,7 +2135,8 @@
               "completed",
               "reused",
               "skipped",
-              "reported"
+              "reported",
+              "failed"
             ],
             "title": "Status"
           },

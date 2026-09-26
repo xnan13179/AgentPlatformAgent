@@ -5,6 +5,7 @@ from pydantic import Field, model_validator
 from .plan_models import Contract, ExecutionPlan
 from .observations import TopologyView
 from .collection import CollectionView
+from .windows_inventory import InventoryView
 
 
 class CreateRun(Contract):
@@ -26,7 +27,7 @@ class CreateRun(Contract):
 class Command(Contract):
     requestId: UUID
     expectedVersion: int = Field(ge=1)
-    action: Literal["pause", "resume", "cancel", "configure", "evidence"]
+    action: Literal["pause", "resume", "cancel", "configure", "evidence", "retry"]
     stepId: str | None = Field(default=None, max_length=50)
     choice: Literal["agent", "manual", "reuse", "skip"] | None = None
     reason: str = Field(default="", max_length=1000)
@@ -42,6 +43,7 @@ class RunView(Contract):
     plan: ExecutionPlan
     topology: TopologyView | None = None
     collection: CollectionView | None = None
+    inventory: InventoryView | None = None
 
 
 class CommandReply(Contract):

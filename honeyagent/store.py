@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from . import engine as workflow
 from .observation_store import ObservationStore
 from .collection_store import CollectionStore
+from .inventory_store import InventoryStore
 
 
 class Conflict(Exception):
@@ -80,7 +81,13 @@ class CollectionRun(Base):
     payload: Mapped[dict] = mapped_column(JSON)
 
 
-class Store(ObservationStore, CollectionStore):
+class InventoryRun(Base):
+    __tablename__ = 'inventory_runs'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class Store(ObservationStore, CollectionStore, InventoryStore):
     def __init__(self, url="sqlite:///.local/control-plane.db", clock=time.time):
         if url.startswith("sqlite:///") and url != "sqlite:///:memory:":
             Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
@@ -103,7 +110,7 @@ class Store(ObservationStore, CollectionStore):
             run = db.get(Run, identifier)
             if not run:
                 raise Missing("任务不存在")
-            return {**self.view(run), "topology": self.topology_view(db, identifier), "collection": self.collection_view(db, identifier)}
+            return {**self.view(run), "topology": self.topology_view(db, identifier), "collection": self.collection_view(db, identifier), "inventory": self.inventory_view(db, identifier)}
 
     def list(self, conversation_id):
         with self.sessions() as db:
@@ -157,7 +164,10 @@ class Store(ObservationStore, CollectionStore):
                 if run.version != body.expectedVersion:
                     raise Conflict("任务版本已变化，请刷新后重试")
                 at = self.clock()
-                plan = self.collection_control(db, run, body, at) if run.payload['executor'] == 'tcp-connect' else workflow.command(run.payload, body, at)
+                if run.payload['executor'] == 'windows-local':
+                    plan = self.inventory_control(db, run, body, at)
+                else:
+                    plan = self.collection_control(db, run, body, at) if run.payload['executor'] == 'tcp-connect' else workflow.command(run.payload, body, at)
                 if body.action == 'cancel':
                     for batch in db.scalars(select(ObservationBatch).where(ObservationBatch.run_id == identifier, ObservationBatch.status.in_(['pending', 'running']))):
                         batch.status, batch.error = 'failed', '任务已取消，分析停止；观测已保存。'

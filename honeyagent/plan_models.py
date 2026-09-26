@@ -11,7 +11,7 @@ class Step(Contract):
     title: str = Field(min_length=1, max_length=100)
     dependsOn: list[str] = Field(max_length=6)
     choice: Literal["agent", "manual", "reuse", "skip"]
-    status: Literal["pending", "running", "waiting_manual", "completed", "reused", "skipped", "reported"]
+    status: Literal["pending", "running", "waiting_manual", "completed", "reused", "skipped", "reported", "failed"]
     elapsed: float = Field(ge=0, le=1800, allow_inf_nan=False)
     reason: str = Field(max_length=1000)
     evidenceId: str | None = None
@@ -48,7 +48,7 @@ class ExecutionPlan(Contract):
     steps: list[Step] = Field(min_length=6, max_length=6)
     evidence: list[Evidence] = Field(max_length=60)
     events: list[PlanEvent] = Field(max_length=3000)
-    executor: Literal["demo", "tcp-connect"]
+    executor: Literal["demo", "tcp-connect", "windows-local"]
 
     @model_validator(mode="after")
     def validate_graph(self):

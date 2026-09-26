@@ -18,7 +18,7 @@ def normalize_mac(value):
 
 
 def evidence_records(body):
-    return [record for key in ('links', 'arp', 'fdb') for record in body.get(key, [])]
+    return [record for key in ('links', 'arp', 'fdb', 'routes') for record in body.get(key, [])]
 
 
 class ObservedAsset(Contract):
@@ -71,6 +71,8 @@ class AddressEvidence(Contract):
     ip: str
     mac: str = Field(max_length=32)
     vlan: StrictInt | None = Field(default=None, ge=1, le=4094)
+    interface: str | None = Field(default=None, min_length=1, max_length=100)
+    state: Literal['Reachable', 'Stale', 'Delay', 'Probe', 'Permanent'] | None = None
 
     @model_validator(mode='after')
     def valid(self):
@@ -92,6 +94,21 @@ class ForwardingEvidence(Contract):
         return self
 
 
+class RouteEvidence(Contract):
+    id: str = Field(min_length=1, max_length=100)
+    observer: str = Field(min_length=1, max_length=100)
+    destination: str
+    nextHop: str
+    interface: str = Field(min_length=1, max_length=100)
+    metric: StrictInt = Field(ge=0, le=2**32-1)
+
+    @model_validator(mode='after')
+    def valid(self):
+        self.destination = str(IPv4Network(self.destination, strict=False))
+        self.nextHop = str(IPv4Address(self.nextHop))
+        return self
+
+
 class ObservationInput(Contract):
     batchId: UUID
     source: str = Field(min_length=1, max_length=200)
@@ -100,10 +117,11 @@ class ObservationInput(Contract):
     links: list[ObservedLink] = Field(default_factory=list, max_length=500)
     arp: list[AddressEvidence] = Field(default_factory=list, max_length=500)
     fdb: list[ForwardingEvidence] = Field(default_factory=list, max_length=500)
+    routes: list[RouteEvidence] = Field(default_factory=list, max_length=500)
 
     @model_validator(mode='after')
     def valid(self):
-        records = [*self.links, *self.arp, *self.fdb]
+        records = [*self.links, *self.arp, *self.fdb, *self.routes]
         if not self.source.strip() or '请填写' in self.source or not (self.assets or records):
             raise ValueError('需要来源和至少一条观测')
         if self.observedAt.tzinfo is None:
@@ -146,7 +164,7 @@ class ObservationPreview(Contract):
 
 def materialize(rows):
     """Newer observations update only supplied fields; late batches cannot regress assets."""
-    assets, neighbors, flows, arp, fdb = {}, [], [], [], []
+    assets, neighbors, flows, arp, fdb, routes = {}, [], [], [], [], []
     for row in sorted(rows, key=lambda r: (r.payload['observedAt'], r.id)):
         body = row.payload
         for item in body['assets']:
@@ -162,25 +180,25 @@ def materialize(rows):
             else:
                 flows.append({**evidence, 'source': link['source'], 'target': link['target'],
                               'protocol': link['protocol'], **({'port': link['port']} if 'port' in link else {})})
-        for key, output in [('arp', arp), ('fdb', fdb)]:
+        for key, output in [('arp', arp), ('fdb', fdb), ('routes', routes)]:
             for record in body.get(key, []):
                 output.append({**record, 'observedAt': body['observedAt'],
                                'evidenceId': row.id + '/' + record['id'], 'collector': body['source']})
     latest = max((r.payload['observedAt'] for r in rows), default='')
     return {'version': 1, 'demo': False, 'label': '服务端分批观测', 'collectedAt': latest,
-            'assets': list(assets.values()), 'neighbors': neighbors, 'flows': flows, 'arp': arp, 'fdb': fdb}
+            'assets': list(assets.values()), 'neighbors': neighbors, 'flows': flows, 'arp': arp, 'fdb': fdb, 'routes': routes}
 
 
 def analyze_batch(body):
     # Pure baseline analysis. This adapter makes no model/network calls.
     assets, links = body['assets'], body['links']
     neighbors = sum(e['kind'] == 'neighbor' for e in links)
-    arp, fdb = len(body.get('arp', [])), len(body.get('fdb', []))
+    arp, fdb, routes = len(body.get('arp', [])), len(body.get('fdb', [])), len(body.get('routes', []))
     missing_ports = sum('ports' not in a for a in assets)
     services = sum(len(set(a.get('ports', []))) for a in assets)
-    return (f"本批保存 {len(assets)} 条资产观测、{len(links) + arp + fdb} 条连接证据。"
+    return (f"本批保存 {len(assets)} 条资产观测、{len(links) + arp + fdb + routes} 条网络证据。"
             f'包含 {neighbors} 条邻居证据、{len(links) - neighbors} 条通信证据；'
-            f'{arp} 条 ARP、{fdb} 条 FDB。ARP 仅记录地址映射，FDB 仅支持推测可达；'
+            f'{arp} 条 ARP、{fdb} 条 FDB、{routes} 条路由。路由仅为本机转发配置，ARP 仅记录地址映射，FDB 仅支持推测可达；'
             f'资产记录包含 {services} 个端口条目，{missing_ports} 条记录未提供端口信息。'
             '缺少端点的证据等待后续批次补齐；同网段不自动补线。'
             '本分析依据所给观测，来源需结合采集记录核对；开放端口不等于漏洞或攻击。')
