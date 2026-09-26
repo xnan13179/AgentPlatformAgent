@@ -9,9 +9,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from .contracts import CreateRun, Command, RunView, CommandReply, WorkerStatus
 from .store import Store, Conflict, Missing
+from .observations import ObservationInput, AnalysisRetry, ObservationPreview
+from .collection import CollectionInput, preview
+from .configuration import load_local_settings
 
 
 def create_app(database_url=None, token=None):
+    if database_url is None and token is None:
+        load_local_settings()
     token = token or os.environ.get("HONEYAGENT_DEV_TOKEN", "")
     if len(token) < 24:
         raise RuntimeError("HONEYAGENT_DEV_TOKEN must contain at least 24 random characters")
@@ -22,8 +27,8 @@ def create_app(database_url=None, token=None):
         yield
         store.close()
 
-    app = FastAPI(title="AgentPlatformServer", version="0.6.0", lifespan=lifespan,
-                  description="Development C/S control plane with a durable demo executor; no real scanning or deployment.")
+    app = FastAPI(title="AgentPlatformServer", version="0.7.0", lifespan=lifespan,
+                  description="Development C/S control plane with demo runs, scoped TCP collection and optional batch model analysis.")
     app.state.store = store
     app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:5181", "null"],
                        allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "Last-Event-ID"])
@@ -57,11 +62,19 @@ def create_app(database_url=None, token=None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": "0.6.0", "executor": "durable-demo", "mode": "development"}
+        return {"status": "ok", "version": "0.7.0", "executors": ["demo", "tcp-connect"], "mode": "development"}
 
     @app.get("/api/v1/worker", dependencies=[Depends(authorized)], response_model=WorkerStatus)
     def worker():
         return store.worker_status()
+
+    @app.post('/api/v1/collections/preview', dependencies=[Depends(authorized)])
+    def collection_preview(body: CollectionInput):
+        return preview(body)
+
+    @app.post('/api/v1/collections', dependencies=[Depends(authorized)], response_model=RunView, response_model_exclude_none=True)
+    def create_collection(body: CollectionInput):
+        return store.create_collection(body)
 
     @app.post("/api/v1/runs", dependencies=[Depends(authorized)], response_model=RunView, response_model_exclude_none=True)
     def create_run(body: CreateRun):
@@ -78,6 +91,18 @@ def create_app(database_url=None, token=None):
     @app.post("/api/v1/runs/{identifier}/commands", dependencies=[Depends(authorized)], response_model=CommandReply, response_model_exclude_none=True)
     def command(identifier: UUID, body: Command):
         return store.command(str(identifier), body)
+
+    @app.post("/api/v1/runs/{identifier}/observations/preview", dependencies=[Depends(authorized)], response_model=ObservationPreview)
+    def preview_observations(identifier: UUID, body: ObservationInput):
+        return store.preview_observation(str(identifier), body)
+
+    @app.post("/api/v1/runs/{identifier}/observations", dependencies=[Depends(authorized)], response_model=RunView, response_model_exclude_none=True)
+    def observations(identifier: UUID, body: ObservationInput):
+        return store.ingest(str(identifier), body)
+
+    @app.post("/api/v1/runs/{identifier}/observations/{batch_id}/retry", dependencies=[Depends(authorized)], response_model=RunView, response_model_exclude_none=True)
+    def retry_analysis(identifier: UUID, batch_id: UUID, body: AnalysisRetry):
+        return store.retry_analysis(str(identifier), str(batch_id), body)
 
     @app.get("/api/v1/runs/{identifier}/events", dependencies=[Depends(authorized)])
     async def events(identifier: UUID, request: Request, after: int = Query(0, ge=0), follow: bool = True,

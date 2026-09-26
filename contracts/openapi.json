@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentPlatformServer",
-    "description": "Development C/S control plane with a durable demo executor; no real scanning or deployment.",
-    "version": "0.6.0"
+    "description": "Development C/S control plane with demo runs, scoped TCP collection and optional batch model analysis.",
+    "version": "0.7.0"
   },
   "paths": {
     "/health": {
@@ -45,6 +45,104 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkerStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collections/preview": {
+      "post": {
+        "summary": "Collection Preview",
+        "operationId": "collection_preview_api_v1_collections_preview_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collections": {
+      "post": {
+        "summary": "Create Collection",
+        "operationId": "create_collection_api_v1_collections_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
                 }
               }
             }
@@ -274,6 +372,196 @@
         }
       }
     },
+    "/api/v1/runs/{identifier}/observations/preview": {
+      "post": {
+        "summary": "Preview Observations",
+        "operationId": "preview_observations_api_v1_runs__identifier__observations_preview_post",
+        "parameters": [
+          {
+            "name": "identifier",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Identifier"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObservationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{identifier}/observations": {
+      "post": {
+        "summary": "Observations",
+        "operationId": "observations_api_v1_runs__identifier__observations_post",
+        "parameters": [
+          {
+            "name": "identifier",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Identifier"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObservationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{identifier}/observations/{batch_id}/retry": {
+      "post": {
+        "summary": "Retry Analysis",
+        "operationId": "retry_analysis_api_v1_runs__identifier__observations__batch_id__retry_post",
+        "parameters": [
+          {
+            "name": "identifier",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Identifier"
+            }
+          },
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisRetry"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs/{identifier}/events": {
       "get": {
         "summary": "Events",
@@ -362,6 +650,291 @@
   },
   "components": {
     "schemas": {
+      "AddressEvidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "observer": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Observer"
+          },
+          "ip": {
+            "type": "string",
+            "title": "Ip"
+          },
+          "mac": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Mac"
+          },
+          "vlan": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4094.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlan"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "observer",
+          "ip",
+          "mac"
+        ],
+        "title": "AddressEvidence"
+      },
+      "AnalysisRetry": {
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Requestid"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expectedversion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requestId",
+          "expectedVersion"
+        ],
+        "title": "AnalysisRetry"
+      },
+      "BatchView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observedat"
+          },
+          "assetCount": {
+            "type": "integer",
+            "title": "Assetcount"
+          },
+          "linkCount": {
+            "type": "integer",
+            "title": "Linkcount"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "siliconflow"
+            ],
+            "title": "Mode",
+            "default": "rules"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "observedAt",
+          "assetCount",
+          "linkCount",
+          "status",
+          "attempts",
+          "summary",
+          "error"
+        ],
+        "title": "BatchView"
+      },
+      "CollectionInput": {
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Requestid"
+          },
+          "conversationId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Conversationid"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Targets"
+          },
+          "ports": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Ports"
+          },
+          "timeout": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.2,
+            "title": "Timeout",
+            "default": 1
+          },
+          "analysis": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "siliconflow"
+            ],
+            "title": "Analysis",
+            "default": "rules"
+          },
+          "allowExternalAnalysis": {
+            "type": "boolean",
+            "title": "Allowexternalanalysis",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requestId",
+          "conversationId",
+          "title",
+          "targets",
+          "ports"
+        ],
+        "title": "CollectionInput"
+      },
+      "CollectionView": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "completed",
+              "partial",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Targets"
+          },
+          "ports": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Ports"
+          },
+          "processed": {
+            "type": "integer",
+            "title": "Processed"
+          },
+          "results": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "activeTarget": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activetarget"
+          },
+          "analysis": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "siliconflow"
+            ],
+            "title": "Analysis"
+          },
+          "executionPoint": {
+            "type": "string",
+            "title": "Executionpoint",
+            "default": "服务端 Worker 所在主机"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "targets",
+          "ports",
+          "processed",
+          "results",
+          "activeTarget",
+          "analysis"
+        ],
+        "title": "CollectionView"
+      },
       "Command": {
         "properties": {
           "requestId": {
@@ -662,7 +1235,10 @@
           },
           "executor": {
             "type": "string",
-            "const": "demo",
+            "enum": [
+              "demo",
+              "tcp-connect"
+            ],
             "title": "Executor"
           }
         },
@@ -685,6 +1261,55 @@
         ],
         "title": "ExecutionPlan"
       },
+      "ForwardingEvidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "switch": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Switch"
+          },
+          "port": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Port"
+          },
+          "mac": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Mac"
+          },
+          "vlan": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 4094.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlan"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "switch",
+          "port",
+          "mac"
+        ],
+        "title": "ForwardingEvidence"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -697,6 +1322,279 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ObservationInput": {
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Batchid"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observedat"
+          },
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/ObservedAsset"
+            },
+            "type": "array",
+            "maxItems": 300,
+            "title": "Assets"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ObservedLink"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Links"
+          },
+          "arp": {
+            "items": {
+              "$ref": "#/components/schemas/AddressEvidence"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Arp"
+          },
+          "fdb": {
+            "items": {
+              "$ref": "#/components/schemas/ForwardingEvidence"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Fdb"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "batchId",
+          "source",
+          "observedAt"
+        ],
+        "title": "ObservationInput"
+      },
+      "ObservationPreview": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "duplicate": {
+            "type": "boolean",
+            "title": "Duplicate"
+          },
+          "raw": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Raw"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "duplicate",
+          "raw"
+        ],
+        "title": "ObservationPreview"
+      },
+      "ObservedAsset": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "ip": {
+            "type": "string",
+            "title": "Ip"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "subnet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subnet"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "probe",
+                  "router",
+                  "switch",
+                  "pc",
+                  "server",
+                  "iot",
+                  "honey"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "ports": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ports"
+          },
+          "os": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os"
+          },
+          "mac": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mac"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "ip"
+        ],
+        "title": "ObservedAsset"
+      },
+      "ObservedLink": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Target"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "neighbor",
+              "flow"
+            ],
+            "title": "Kind"
+          },
+          "protocol": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Protocol"
+          },
+          "localPort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Localport"
+          },
+          "remotePort": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remoteport"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 65535.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "target",
+          "kind",
+          "protocol"
+        ],
+        "title": "ObservedLink"
       },
       "PlanEvent": {
         "properties": {
@@ -775,6 +1673,26 @@
           },
           "plan": {
             "$ref": "#/components/schemas/ExecutionPlan"
+          },
+          "topology": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TopologyView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -875,6 +1793,29 @@
           "reason"
         ],
         "title": "Step"
+      },
+      "TopologyView": {
+        "properties": {
+          "raw": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Raw"
+          },
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/BatchView"
+            },
+            "type": "array",
+            "title": "Batches"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "raw",
+          "batches"
+        ],
+        "title": "TopologyView"
       },
       "ValidationError": {
         "properties": {

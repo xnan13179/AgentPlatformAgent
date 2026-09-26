@@ -1,6 +1,44 @@
 # AgentPlatformServer
 
-HoneyAgent 0.6.0 的 C/S 开发服务端。FastAPI + SQLAlchemy，独立 Worker 推进演示计划。关闭客户端或 API 不会取消数据库中的运行；Worker 保持在线时继续执行。
+## 0.7.0：真实 TCP 采集与可选模型分析
+
+在 API、Worker 各自终端使用同一授权白名单启动：`scripts/start-api.ps1 -AllowedCidrs '你的网段'`、`scripts/start-worker.ps1 -AllowedCidrs '你的网段'`。未配置白名单时真实采集入口拒绝创建任务。客户端“服务端任务 → 真实 TCP 采集”填写目标与端口，预检并确认后开始，最多 64 个 IPv4 目标、8 个端口。
+
+采集仅建立 TCP 连接，按实际处理台数推进；超时保留为缺口，不生成虚构连线或漏洞结论。可暂停、继续、取消；已保存资产、逐台结果和报告保留。
+
+批次 AI 分析由独立通道运行。仅在启动任务时选择并允许发送观测后启用；API 与 Worker 启动时自动读取根目录 `.env` 中的 `SILICONFLOW_API_KEY` 和 `SILICONFLOW_MODEL`，也可由进程环境设置。默认本地规则分析。模型生成片段持续保存，失败可只重试分析，引用与结束状态校验不通过不会标记成功。真实密钥未用于自动测试。
+
+完整配置、超时与未实现范围见相邻 Doc 仓库 `milestones/0.7.0-tcp-collection.md`。API 的 `/api/v1/collections/preview` 只预检，`/api/v1/collections` 才创建采集任务。API/Worker 位于能访问目标网段的服务器，目前尚未实现远端 Go Agent。
+
+## 本机模型配置
+
+首次使用时复制 `.env.example` 为 `.env`，填写密钥和完整模型 ID（例如 `Qwen/Qwen3-8B`）。已有 `.env` 不要覆盖。文件仅保留在本机、已被 Git 忽略；模板中的密钥为空。
+
+支持 `SILICONFLOW_API_KEY`、`SILICONFLOW_MODEL`、`HONEYAGENT_ALLOWED_CIDRS` 三个变量。授权地址使用逗号分隔；未配置时禁止真实 TCP 采集。该解析器接受 UTF-8、空行、整行注释及字面量单/双引号，不执行命令、不展开变量、不接受行尾注释或未知变量。
+
+API / Worker 启动时读取同一文件；修改后需重启两者。已设置的进程环境变量优先于文件（包括启动脚本的 `-AllowedCidrs`）。`HONEYAGENT_ENV_FILE` 可在进程环境中指定其他文件，设为空字符串可禁用本地文件读取。自动集成测试显式禁用，避免使用用户密钥和授权范围。
+
+只有任务选择硅基流动分析并明确允许发送观测后才启用后台模型。桌面聊天配置与此独立，可在客户端设置中导入 `.env` 的模型配置。
+
+需要单独验证模型连接时运行：
+
+```powershell
+.venv/Scripts/python.exe scripts/check-model.py
+```
+
+这是显式手工检查，会向硅基流动发送文档保留地址的合成记录，不包含内网资产。按实际账号的额度和计费规则调用；只输出进度字符数、完成状态、耗时和引用校验结果，不输出密钥或模型正文。摘要保存在被忽略的 `.local/model-check.json`；失败返回非零退出码。普通测试不调用外部模型。
+
+## 分批观测与独立分析
+
+新增 ARP/FDB 批次和资产 MAC 来源；`POST /api/v1/runs/{id}/observations/preview` 使用与保存相同的校验，只返回合并预览，不持久化。客户端确认后才调用原保存接口，保存时再次检查当前状态。所有证据共用 ID 去重与数量上限；ARP IP 不能越过运行范围。旧批次仍可幂等重试。推导与半自动填写说明见 Doc 的 `milestones/connection-evidence.md`。
+
+客户端可向 `/api/v1/runs/{id}/observations` 提交观测批次。服务端先校验并事务保存观测和事件，Worker 随后执行本地规则分析；分析异常不会撤销观测。`GET /api/v1/runs/{id}` 返回 `topology.raw` 和 `topology.batches`，现有事件流通知客户端刷新。
+
+失败批次通过 `/api/v1/runs/{id}/observations/{batchId}/retry` 单独重试，需 requestId 和 expectedVersion。幂等重试不重复采集；分析最多三次尝试，认领超过 30 秒按中断处理。旧结果不能覆盖后续重试结果。
+
+观测入口仅接受任务范围内的 IPv4 资产，以及带唯一证据 ID 的邻居/通信记录；不授予主机管理权限。`examples/observations` 是默认客户端样例范围的三批合成观测，可从客户端依次导入。本节说明手动导入入口；真实 TCP 采集与可选模型分析见上方 0.7.0 说明。升级后请重启 API 与 Worker。
+
+HoneyAgent 0.7.0 的 C/S 开发服务端。FastAPI + SQLAlchemy，独立 Worker 推进演示计划、受限 TCP 采集与批次分析。关闭客户端或 API 不会取消数据库中的运行；Worker 保持在线时继续执行。
 
 ## 本机启动
 
@@ -38,7 +76,7 @@ py -3.12 -m venv .venv
 
 ## 边界
 
-本版使用确定性的演示执行器，没有真实扫描、SSH 部署或大模型自动执行工具。SQLite 单库开发模式不等于生产任务系统；OIDC/RBAC、Alembic 迁移、事务 Outbox/队列、Agent mTLS 与工具幂等还需要后续实施。目前开发 schema 使用 create_all 初始化，不支持静默升级旧生产数据库。
+本版包含演示执行器及范围受限的 TCP 采集器；尚无 SSH 部署、漏洞检测或大模型自主执行工具。SQLite 单库开发模式不等于生产任务系统；OIDC/RBAC、Alembic 迁移、事务 Outbox/队列、Agent mTLS 与工具幂等还需要后续实施。目前开发 schema 使用 create_all 初始化，不支持静默升级旧生产数据库。
 
 API 按任务 ID 可访问所有本机开发运行；只有单一开发令牌，尚无多租户隔离。禁止直接公网部署。Worker 的数据库 CAS 只保护本版无外部副作用的演示执行，不能替代未来真实工具执行的租约与去重协议。
 

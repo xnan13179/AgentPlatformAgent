@@ -1,0 +1,7 @@
+{
+  "batchId": "50945652-ef80-4e99-9a1e-2e2725613001",
+  "source": "合成观测样例 · 第一批发现",
+  "observedAt": "2026-09-24T10:00:00+08:00",
+  "assets": [{"id": "core", "ip": "10.10.0.1", "name": "核心网关", "type": "router", "subnet": "10.10.0.0/24"}],
+  "links": [{"id": "flow-001", "source": "core", "target": "web", "kind": "flow", "protocol": "TCP", "port": 443}]
+}

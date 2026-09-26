@@ -7,6 +7,8 @@ from sqlalchemy import JSON, Float, Integer, String, UniqueConstraint, create_en
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.exc import IntegrityError
 from . import engine as workflow
+from .observation_store import ObservationStore
+from .collection_store import CollectionStore
 
 
 class Conflict(Exception):
@@ -59,7 +61,26 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
-class Store:
+class ObservationBatch(Base):
+    __tablename__ = "observation_batches"
+    run_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    digest: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[float] = mapped_column(Float, default=0)
+    summary: Mapped[str] = mapped_column(String(6000), default="")
+    error: Mapped[str] = mapped_column(String(500), default="")
+
+
+class CollectionRun(Base):
+    __tablename__ = 'collection_runs'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class Store(ObservationStore, CollectionStore):
     def __init__(self, url="sqlite:///.local/control-plane.db", clock=time.time):
         if url.startswith("sqlite:///") and url != "sqlite:///:memory:":
             Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
@@ -82,7 +103,7 @@ class Store:
             run = db.get(Run, identifier)
             if not run:
                 raise Missing("任务不存在")
-            return self.view(run)
+            return {**self.view(run), "topology": self.topology_view(db, identifier), "collection": self.collection_view(db, identifier)}
 
     def list(self, conversation_id):
         with self.sessions() as db:
@@ -136,7 +157,11 @@ class Store:
                 if run.version != body.expectedVersion:
                     raise Conflict("任务版本已变化，请刷新后重试")
                 at = self.clock()
-                plan = workflow.command(run.payload, body, at)
+                plan = self.collection_control(db, run, body, at) if run.payload['executor'] == 'tcp-connect' else workflow.command(run.payload, body, at)
+                if body.action == 'cancel':
+                    for batch in db.scalars(select(ObservationBatch).where(ObservationBatch.run_id == identifier, ObservationBatch.status.in_(['pending', 'running']))):
+                        batch.status, batch.error = 'failed', '任务已取消，分析停止；观测已保存。'
+                        workflow.record(plan, 'analysis.cancelled', f'批次 {batch.id[:8]} 分析停止，已保存观测保留。', at)
                 self.replace(db, run, plan, at)
                 db.add(Receipt(request_id=str(body.requestId), run_id=identifier, fingerprint=digest, applied_version=plan["version"]))
                 result = {**self.view(run), "revision": plan["version"], "plan": plan}
@@ -161,7 +186,7 @@ class Store:
                 with self.sessions.begin() as db:
                     run = db.get(Run, identifier)
                     delta = max(0, at - run.last_tick)
-                    if run.status != "running" or delta < 0.5:
+                    if run.status != "running" or run.payload['executor'] != 'demo' or delta < 0.5:
                         continue
                     # Count only a bounded worker interval, never the entire offline gap.
                     plan = workflow.tick(run.payload, min(delta, 2), at)

@@ -3,6 +3,8 @@ from datetime import datetime
 from uuid import UUID
 from pydantic import Field, model_validator
 from .plan_models import Contract, ExecutionPlan
+from .observations import TopologyView
+from .collection import CollectionView
 
 
 class CreateRun(Contract):
@@ -12,6 +14,8 @@ class CreateRun(Contract):
 
     @model_validator(mode="after")
     def fresh_plan(self):
+        if self.plan.executor != 'demo':
+            raise ValueError('真实采集请使用经过范围预检的 /collections 接口')
         if self.plan.status != "draft" or self.plan.elapsed != 0:
             raise ValueError("Only a draft plan can create a server run")
         if any(s.status != "pending" or s.elapsed != 0 for s in self.plan.steps):
@@ -36,6 +40,8 @@ class RunView(Contract):
     revision: int
     createdAt: datetime
     plan: ExecutionPlan
+    topology: TopologyView | None = None
+    collection: CollectionView | None = None
 
 
 class CommandReply(Contract):

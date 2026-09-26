@@ -1,7 +1,8 @@
-param([int]$Port = 8000)
+param([int]$Port = 8000, [string]$AllowedCidrs = '')
 $ErrorActionPreference = 'Stop'
 $serverRoot = Split-Path $PSScriptRoot -Parent
 Set-Location $serverRoot
+if ($AllowedCidrs) { $env:HONEYAGENT_ALLOWED_CIDRS = $AllowedCidrs }
 $pythonPath = Join-Path $serverRoot '.venv/Scripts/python.exe'
 if (!(Test-Path -LiteralPath $pythonPath)) { throw '先按 README 创建 .venv 并安装 requirements.lock。' }
 New-Item -ItemType Directory -Path '.local' -Force | Out-Null
