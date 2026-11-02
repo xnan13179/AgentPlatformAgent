@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "windows-health",
+  "name": "Windows 本机安全体检",
+  "platform": "Windows",
+  "tool": "windows_health",
+  "checks": [
+    "firewall-profiles",
+    "defender-state",
+    "windows-uac",
+    "windows-rdp",
+    "windows-smb1",
+    "windows-guest",
+    "windows-password-policy",
+    "windows-patch-recency",
+    "windows-update-service",
+    "windows-bitlocker",
+    "windows-script-logging",
+    "disk-capacity"
+  ],
+  "readOnly": true,
+  "sources": [
+    "https://learn.microsoft.com/en-us/powershell/module/netsecurity/get-netfirewallprofile",
+    "https://learn.microsoft.com/en-us/powershell/module/defender/get-mpcomputerstatus"
+  ]
+}

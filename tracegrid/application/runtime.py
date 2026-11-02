@@ -1,0 +1,185 @@
+import threading
+import uuid
+from ..domain.scope import validate_request, targets
+from ..domain.assessment import assess
+from ..tools.inventory import local_inventory
+from ..tools.tcp import check_target
+from ..tools.host_health import host_health
+from ..domain.health import judge, health_assessment
+from .operations import evidence, node, now, operation
+
+TERMINAL = {"completed", "partial", "cancelled", "failed"}
+
+
+class Runtime:
+    def __init__(self, store, assistant, inventory=local_inventory, tcp=check_target, health=host_health):
+        self.store, self.assistant = store, assistant
+        self.inventory, self.tcp = inventory, tcp
+        self.health = health
+        self.lock = threading.RLock()
+        self.workers = {}
+        self.chat_lock = threading.Lock()
+
+    def create(self, raw):
+        request = validate_request(raw)
+        with self.lock:
+            if request['mode'] != 'chat' and any(run["status"] == "running" and run["request"]["requestId"] != request["requestId"]
+                   for run in self.store.runs.values()):
+                raise ValueError("已有采集任务运行，请先暂停或等待结束")
+            run = {"id": str(uuid.uuid4()), "revision": 1, "status": "running", "createdAt": now(),
+                   "request": request, "operations": [], "evidence": [], "processed": 0,
+                   "total": 0 if request["mode"] == "chat" else 1 if request["mode"] == "local" else len(targets(request["scope"])),
+                   "analysisDone": False, "summary": "", "error": ""}
+            result, created = self.store.create(run)
+            if created:
+                self._launch(result["id"])
+            return result
+
+    def _launch(self, run_id):
+        existing = self.workers.get(run_id)
+        if existing and existing.is_alive():
+            return
+        worker = threading.Thread(target=self._execute, args=(run_id,), daemon=True)
+        self.workers[run_id] = worker
+        worker.start()
+
+    def command(self, run_id, action):
+        with self.lock:
+            run = self.store.get(run_id)
+            if action not in ("pause", "resume", "cancel"):
+                raise ValueError("未知任务指令")
+            if run["status"] in TERMINAL:
+                raise ValueError("任务已经结束，请创建新任务")
+            if action == "resume":
+                if any(other["id"] != run_id and other["status"] == "running" for other in self.store.runs.values()):
+                    raise ValueError("已有其他任务运行")
+                result = self.store.update(run_id, lambda value: value.update(status="running", error=""))
+                self._launch(run_id)
+                return result
+            return self.store.update(run_id, lambda value: value.update(
+                status="paused" if action == "pause" else "cancelled",
+                summary=value["summary"] if action == "pause" else "任务已取消，已采集证据保留"))
+
+    def _active(self, run_id):
+        return self.store.get(run_id)["status"] == "running"
+
+    def _execute(self, run_id):
+        try:
+            run = self.store.get(run_id)
+            request = run["request"]
+            if request['mode'] == 'chat':
+                self.store.update(run_id, lambda value: value.update(status='completed', summary='智能体对话已就绪。尚未执行采集；可询问体检工具、检查思路和下一步操作。'))
+                return
+            if request["mode"] == "local":
+                if not run["processed"] and self._active(run_id):
+                    record = self.inventory(request["scope"])
+                    def save(value):
+                        ref = evidence(value, "local-os-inventory", record)
+                        operation(value, "读取本机网络信息", "；".join(record["notes"]) or "已读取本机地址；未主动扫描其他主机", evidence=ref)
+                        for address in record["addresses"]:
+                            operation(value, "登记本机资产 " + address, record["os"],
+                                      change={"node": node(address, record["hostname"])}, evidence=ref)
+                        value["processed"] = 1
+                    self.store.update(run_id, save)
+            else:
+                for address in targets(request["scope"])[run["processed"]:]:
+                    if not self._active(run_id):
+                        return
+                    record = self.tcp(address, request["ports"], request["timeout"])
+                    def save(value):
+                        ref = evidence(value, "tcp-connect", record)
+                        open_ports = [item["port"] for item in record["ports"] if item["status"] == "open"]
+                        # Connection refused also establishes a responding host; timeout does not.
+                        observed = any(item["status"] in ("open", "closed") for item in record["ports"])
+                        change = {"node": node(address, services=[f"TCP/{port}" for port in open_ports], open_ports=open_ports)} if observed else {}
+                        operation(value, "TCP 检查 " + address,
+                                  "; ".join(f"{item['port']}: {item['status']}" for item in record["ports"]),
+                                  change=change, evidence=ref)
+                        value["processed"] += 1
+                    self.store.update(run_id, save)
+            if not self._active(run_id):
+                return
+            run = self.store.get(run_id)
+            if request['mode'] == 'local' and not run.get('healthDone'):
+                records = self.health(request.get('extended', False))
+                def save_health(value):
+                    checks = []
+                    for record in records:
+                        ref = evidence(value, 'host-health-tool', record)
+                        check = {**judge(record), 'evidence': ref}
+                        checks.append(check)
+                        operation(value, check['title'] + ' · ' + check['status'], check['detail'] + ' · ' + check['recommendation'], 'health', evidence=ref)
+                    assets = [item['change']['node'] for item in value['operations'] if item['change'].get('node')]
+                    if assets:
+                        assessment = health_assessment(assets[0], checks)
+                        if assessment['findings']:
+                            operation(value, '更新资产复核状态', '存在需要人工确认的体检项；这不表示已验证漏洞。',
+                                      'health', change={'patch': {'id': assets[0]['id'], 'risk': True}})
+                        operation(value, '本机安全体检汇总', assessment['summary'], 'health', assessment=assessment)
+                    value['healthDone'] = True
+                self.store.update(run_id, save_health)
+                run = self.store.get(run_id)
+            if not run["analysisDone"]:
+                def analyze(value):
+                    for op in list(value["operations"]):
+                        asset = op["change"].get("node")
+                        if asset and request['mode'] != 'local':
+                            assessment = assess(asset, op["evidence"], request["mode"])
+                            operation(value, "暴露面体检 · " + asset["ip"], assessment["summary"], "health",
+                                      change={"patch": {"id": asset["id"], "risk": bool(assessment["findings"])}},
+                                      assessment=assessment, evidence=op["evidence"])
+                    operation(value, "检查覆盖范围", "未执行服务指纹、漏洞验证、补丁、账号及配置基线检查；无连接证据时不生成拓扑连线。", "health")
+                    value["analysisDone"] = True
+                self.store.update(run_id, analyze)
+            if not self._active(run_id):
+                return
+            run = self.store.get(run_id)
+            count = sum(bool(op["change"].get("node")) for op in run["operations"])
+            summary = f"完成 {run['processed']}/{run['total']} 项采集，登记 {count} 个有观测依据的资产。检查覆盖情况已记录；未执行漏洞验证。"
+            partial = any(any(item["status"] in ("timeout", "error") for item in event["record"].get("ports", []))
+                          or event["record"].get("notes") for event in run["evidence"])
+            if request["analyze"] and not run.get("aiSummary"):
+                try:
+                    text = self.assistant.answer(run, "总结本次资产采集与暴露面体检，引用证据，明确未检查项，给出下一步建议。")
+                    summary += "\n\nAI 分析（解释性结论）：\n" + text
+                    def save_ai(value):
+                        item = operation(value, "AI 证据解读", text, "health", evidence="AI-" + run_id)
+                        item["source"] = "模型中转站 · AI 证据解读，非验证结果"
+                        value["aiSummary"] = text
+                    self.store.update(run_id, save_ai)
+                except Exception:
+                    partial = True
+                    summary += "\nAI 分析未完成，请检查中转站连接与额度；实际采集和规则结果已保留。"
+            elif run.get("aiSummary"):
+                summary += "\n\nAI 分析（解释性结论）：\n" + run["aiSummary"]
+            def finish(value):
+                if value["status"] == "running":
+                    value.update(status="partial" if partial else "completed", summary=summary)
+            self.store.update(run_id, finish)
+        except Exception:
+            def fail(value):
+                if value["status"] not in TERMINAL:
+                    value.update(status="failed", error="采集执行失败，已有记录保留；请检查本机工具与权限后新建任务")
+            self.store.update(run_id, fail)
+        finally:
+            with self.lock:
+                self.workers.pop(run_id, None)
+                # A resume may arrive while the old worker is still returning.
+                if self.store.get(run_id)["status"] == "running":
+                    self._launch(run_id)
+
+    def chat(self, run_id, question):
+        if not isinstance(question, str) or not question.strip() or len(question) > 4000:
+            raise ValueError("请输入 1–4000 字的提问")
+        if not self.chat_lock.acquire(blocking=False):
+            raise ValueError("已有 AI 回答生成中，请稍后")
+        try:
+            run = self.store.get(run_id)
+            history = run.get('conversation', [])
+            answer = self.assistant.answer(run, question, history)
+            self.store.update(run_id, lambda value: value.update(conversation=(
+                value.get('conversation', []) + [{'role': 'user', 'content': question[:4000]},
+                                                  {'role': 'assistant', 'content': answer[:20000]}])[-40:]))
+            return answer
+        finally:
+            self.chat_lock.release()

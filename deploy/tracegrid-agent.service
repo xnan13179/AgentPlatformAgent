@@ -1,0 +1,22 @@
+[Unit]
+Description=TraceGrid local collection and evidence agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tracegrid
+Group=tracegrid
+WorkingDirectory=/opt/tracegrid-agent
+ExecStart=/opt/tracegrid-agent/.venv/bin/python -m tracegrid
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/tracegrid-agent/.local
+
+[Install]
+WantedBy=multi-user.target
