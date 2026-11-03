@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "tools": {
+    "naabu": {"version": "v2.7.0", "source": "https://github.com/projectdiscovery/naabu", "module": "github.com/projectdiscovery/naabu/v2/cmd/naabu", "build": "go", "platforms": ["Windows", "Linux"]},
+    "nuclei": {"version": "v3.11.1", "source": "https://github.com/projectdiscovery/nuclei", "module": "github.com/projectdiscovery/nuclei/v3/cmd/nuclei", "build": "go", "platforms": ["Windows", "Linux"]},
+    "nmap": {"version": "7.993", "source": "https://nmap.org/dist/nmap-7.993.tar.bz2", "sha256": "270e55f04915bfcecb5db8feb959d4c5ba86a48c094520a4f1c07571e1c79c59", "windowsAuxRevision": "39847", "build": "configure-msvc", "platforms": ["Windows", "Linux"]},
+    "zmap": {"version": "v4.4.0", "source": "https://github.com/zmap/zmap", "build": "cmake", "platforms": ["Linux"]},
+    "lynis": {"version": "3.1.7", "source": "https://github.com/CISOfy/lynis", "build": "shell", "platforms": ["Linux"]}
+  }
+}

@@ -108,6 +108,16 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(run["evidence"])
         self.assertIn('AI 分析未完成', run["summary"])
 
+    def test_final_analysis_receives_collection_status_instead_of_stale_running_status(self):
+        seen = []
+        def answer(run, *_):
+            seen.append((run['status'], run['collectionComplete']))
+            return 'synthetic final analysis'
+        self.runtime.assistant.answer = answer
+        run = self.finished(self.runtime.create(self.request(analyze=True))['id'])
+        self.assertEqual(seen, [('completed', True)])
+        self.assertEqual(run['status'], 'completed')
+
     def test_chat_only_does_not_collect_or_invent_assets(self):
         def forbidden(*_):
             self.fail('chat-only must not collect')

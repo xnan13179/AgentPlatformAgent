@@ -1,7 +1,7 @@
 """Optional external Lynis adapter; installation and elevation are never automatic."""
 import os
 from pathlib import Path
-import shutil
+from .binaries import executable as resolve_binary
 import subprocess
 import tempfile
 
@@ -18,7 +18,7 @@ def parse_report(text):
 
 
 def lynis_health():
-    executable = shutil.which('lynis')
+    executable = resolve_binary('lynis')
     if not executable:
         return {'check': 'lynis-audit', 'available': False, 'reason': '未安装 Lynis，扩展审计未执行'}
     try:

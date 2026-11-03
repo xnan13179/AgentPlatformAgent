@@ -2,20 +2,24 @@ import threading
 import uuid
 from ..domain.scope import validate_request, targets
 from ..domain.assessment import assess
+from ..domain.run_state import retryable
 from ..tools.inventory import local_inventory
 from ..tools.tcp import check_target
 from ..tools.host_health import host_health
 from ..domain.health import judge, health_assessment
+from .network_workflow import NetworkWorkflow
+from .failures import failure_details
 from .operations import evidence, node, now, operation
 
 TERMINAL = {"completed", "partial", "cancelled", "failed"}
 
 
 class Runtime:
-    def __init__(self, store, assistant, inventory=local_inventory, tcp=check_target, health=host_health):
+    def __init__(self, store, assistant, inventory=local_inventory, tcp=check_target, health=host_health, network_tools=None):
         self.store, self.assistant = store, assistant
         self.inventory, self.tcp = inventory, tcp
         self.health = health
+        self.network = NetworkWorkflow(store, assistant, self._active, network_tools)
         self.lock = threading.RLock()
         self.workers = {}
         self.chat_lock = threading.Lock()
@@ -26,7 +30,7 @@ class Runtime:
             if request['mode'] != 'chat' and any(run["status"] == "running" and run["request"]["requestId"] != request["requestId"]
                    for run in self.store.runs.values()):
                 raise ValueError("已有采集任务运行，请先暂停或等待结束")
-            run = {"id": str(uuid.uuid4()), "revision": 1, "status": "running", "createdAt": now(),
+            run = {"id": str(uuid.uuid4()), "revision": 1, "status": "running", "phase": "planning", "createdAt": now(),
                    "request": request, "operations": [], "evidence": [], "processed": 0,
                    "total": 0 if request["mode"] == "chat" else 1 if request["mode"] == "local" else len(targets(request["scope"])),
                    "analysisDone": False, "summary": "", "error": ""}
@@ -48,12 +52,20 @@ class Runtime:
             run = self.store.get(run_id)
             if action not in ("pause", "resume", "cancel"):
                 raise ValueError("未知任务指令")
-            if run["status"] in TERMINAL:
+            failed_network_retry = action == "resume" and retryable(run)
+            if run["status"] in TERMINAL and not failed_network_retry:
                 raise ValueError("任务已经结束，请创建新任务")
             if action == "resume":
                 if any(other["id"] != run_id and other["status"] == "running" for other in self.store.runs.values()):
                     raise ValueError("已有其他任务运行")
-                result = self.store.update(run_id, lambda value: value.update(status="running", error=""))
+                def resume(value):
+                    if failed_network_retry:
+                        value.setdefault('failureHistory', []).append({
+                            'retriedAt': now(), 'error': value.get('error', ''),
+                            'failure': value.get('failure', {}), 'processed': value['processed']})
+                        operation(value, '继续未完成检查', '保留已有证据与完成步骤，从未完成的采集单元继续；不会重跑已完成扫描。')
+                    value.update(status="running", error="")
+                result = self.store.update(run_id, resume)
                 self._launch(run_id)
                 return result
             return self.store.update(run_id, lambda value: value.update(
@@ -64,13 +76,17 @@ class Runtime:
         return self.store.get(run_id)["status"] == "running"
 
     def _execute(self, run_id):
+        crashed = False
         try:
             run = self.store.get(run_id)
             request = run["request"]
             if request['mode'] == 'chat':
                 self.store.update(run_id, lambda value: value.update(status='completed', summary='智能体对话已就绪。尚未执行采集；可询问体检工具、检查思路和下一步操作。'))
                 return
-            if request["mode"] == "local":
+            if request["mode"] == "network":
+                if not self.network.execute(run_id):
+                    return
+            elif request["mode"] == "local":
                 if not run["processed"] and self._active(run_id):
                     record = self.inventory(request["scope"])
                     def save(value):
@@ -134,13 +150,18 @@ class Runtime:
             if not self._active(run_id):
                 return
             run = self.store.get(run_id)
-            count = sum(bool(op["change"].get("node")) for op in run["operations"])
-            summary = f"完成 {run['processed']}/{run['total']} 项采集，登记 {count} 个有观测依据的资产。检查覆盖情况已记录；未执行漏洞验证。"
-            partial = any(any(item["status"] in ("timeout", "error") for item in event["record"].get("ports", []))
+            count = sum(bool(op["change"].get("node")) and op["change"]["node"]["id"] != "agent-observer" for op in run["operations"])
+            summary = f"完成 {run['processed']}/{run['total']} 项操作，登记 {count} 个有观测依据的资产。检查覆盖情况已记录；未执行漏洞验证。"
+            skipped = sum(state.get('status') == 'skipped' for state in run.get('stepResults', {}).values())
+            if skipped:
+                summary += f"其中 {skipped} 项因无适用目标或工具不支持而跳过，未计为检查通过。"
+            partial = any(state.get("status") == "partial" or state.get('status') == 'skipped' and state.get('units') for state in run.get("stepResults", {}).values()) or any(any(item["status"] in ("timeout", "error") for item in event["record"].get("ports", []))
                           or event["record"].get("notes") for event in run["evidence"])
             if request["analyze"] and not run.get("aiSummary"):
                 try:
-                    text = self.assistant.answer(run, "总结本次资产采集与暴露面体检，引用证据，明确未检查项，给出下一步建议。")
+                    self.store.update(run_id, lambda value: value.update(phase='analysis'))
+                    analysis_snapshot = {**run, 'status': 'partial' if partial else 'completed', 'collectionComplete': True}
+                    text = self.assistant.answer(analysis_snapshot, "采集阶段已经结束。总结本次资产采集与暴露面体检，引用证据，明确未检查项，给出下一步建议；区分采集完成与探测超时造成的部分结果。")
                     summary += "\n\nAI 分析（解释性结论）：\n" + text
                     def save_ai(value):
                         item = operation(value, "AI 证据解读", text, "health", evidence="AI-" + run_id)
@@ -154,18 +175,26 @@ class Runtime:
                 summary += "\n\nAI 分析（解释性结论）：\n" + run["aiSummary"]
             def finish(value):
                 if value["status"] == "running":
-                    value.update(status="partial" if partial else "completed", summary=summary)
+                    value.update(status="partial" if partial else "completed", phase='finished', summary=summary)
             self.store.update(run_id, finish)
-        except Exception:
+        except Exception as error:
+            crashed = True
             def fail(value):
                 if value["status"] not in TERMINAL:
-                    value.update(status="failed", error="采集执行失败，已有记录保留；请检查本机工具与权限后新建任务")
+                    progress = value.get('progress') or {}
+                    label = progress.get('label', '')
+                    error_type = type(error).__name__
+                    details = failure_details(value, error)
+                    value.update(status="failed", phase='finished', error=(
+                        f"{label or 'Agent 执行'}阶段中断（{error_type}）；已采集证据保留，可重试失败步骤。"
+                        if label else f"Agent 执行中断（{error_type}）；已采集证据保留，可重试失败步骤。"),
+                        failure=details)
             self.store.update(run_id, fail)
         finally:
             with self.lock:
                 self.workers.pop(run_id, None)
                 # A resume may arrive while the old worker is still returning.
-                if self.store.get(run_id)["status"] == "running":
+                if not crashed and self.store.get(run_id)["status"] == "running":
                     self._launch(run_id)
 
     def chat(self, run_id, question):

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "network-assessment",
+  "name": "内网资源发现与服务体检",
+  "platform": "network",
+  "tool": "network_workflow",
+  "readOnly": true,
+  "operators": [
+    "neighbor_inventory",
+    "dns_cache",
+    "local_discovery",
+    "dns_ptr",
+    "arp_probe",
+    "nmap_host_probes",
+    "naabu_discovery",
+    "zmap_discovery",
+    "nmap_discovery",
+    "icmp_echo",
+    "tcp_connect",
+    "udp_discovery",
+    "neighbor_refresh",
+    "nmap_services",
+    "http_headers",
+    "tls_certificate",
+    "ssh_banner",
+    "nuclei_baseline",
+    "exposure_review"
+  ],
+  "scopePolicy": "RFC1918/loopback IPv4, <=16384 addresses per task, <=128 addresses per external unit, <=4 concurrent Nmap units, <=32 TCP ports, optional UDP 137/1900/3702/5353; multicast only when entire on-link CIDR approved; PTR via OS resolver at <=32 queries/s, DNS candidates are not live hosts",
+  "sources": [
+    "https://nmap.org/book/man-host-discovery.html",
+    "https://nmap.org/book/man-version-detection.html",
+    "https://nmap.org/book/output-formats-xml-output.html",
+    "https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-sendarp",
+    "https://www.rfc-editor.org/rfc/rfc1002",
+    "https://www.rfc-editor.org/rfc/rfc6762",
+    "https://docs.oasis-open.org/ws-dd/discovery/1.1/os/wsdd-discovery-1.1-spec-os.html",
+    "https://github.com/projectdiscovery/naabu",
+    "https://github.com/projectdiscovery/nuclei",
+    "https://github.com/zmap/zmap"
+  ]
+}

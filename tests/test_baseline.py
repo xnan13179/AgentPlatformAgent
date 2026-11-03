@@ -53,7 +53,8 @@ class BaselineTests(unittest.TestCase):
         registry = SkillRegistry()
         registry.executors['windows_health'] = lambda: self.fail('Windows checks ran on Linux')
         registry.executors['linux_health'] = lambda *_: [{'check': 'linux-aslr', 'available': True, 'raw': {'path': '/proc/x', 'value': 2}}]
-        records = registry.execute('Linux', extended=True)
+        with patch('tracegrid.tools.registry.lynis_health', return_value={'check': 'lynis-audit', 'available': False, 'reason': 'synthetic unavailable'}):
+            records = registry.execute('Linux', extended=True)
         self.assertEqual(records[0]['check'], 'linux-aslr')
         self.assertIn('lynis-audit', [record['check'] for record in records])
 

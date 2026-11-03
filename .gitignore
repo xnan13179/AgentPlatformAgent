@@ -20,3 +20,13 @@ build/
 *.log
 *.exe
 *.zip
+*.dll
+*.so
+*.dylib
+*.tar.gz
+.DS_Store
+Thumbs.db
+Desktop.ini
+tools/bin/
+tools/share/
+bundle/

@@ -21,7 +21,7 @@ def assess(node, evidence, mode="tcp"):
                          "recommendation": recommendation, "evidence": evidence,
                          "status": "待复核", "verified": False})
     return {"nodeId": node["id"], "asset": node["name"], "ip": node["ip"],
-            "severity": "medium" if findings else "low", "services": node["services"],
+            "severity": "medium" if findings else "unknown", "services": node["services"],
             "summary": ("仅完成本机信息采集，未执行端口检查，不作风险评级。" if mode == "local" else
                         f"记录 {len(findings)} 项暴露面复核建议。未执行补丁、账号、配置基线或漏洞验证。"),
             "coverage": "inventory" if mode == "local" else "tcp-exposure",

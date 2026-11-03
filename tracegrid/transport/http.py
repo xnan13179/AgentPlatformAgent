@@ -3,6 +3,13 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 from ..tools.catalog import skill_catalog
+from ..tools.network.registry import capabilities as network_capabilities
+from ..tools.interfaces import local_interfaces
+from ..domain.run_state import retryable
+
+
+def run_snapshot(run):
+    return {**run, 'retryable': retryable(run)}
 
 
 def make_server(settings, runtime):
@@ -33,7 +40,9 @@ def make_server(settings, runtime):
                 if self.command == "GET" and path == "/v1/status":
                     return self.reply(200, {"schemaVersion": 1, "name": "TraceGrid Local Agent", "version": "0.1.0",
                                            "model": settings.model, "modelConfigured": bool(settings.api_key),
-                                           "capabilities": ["local-inventory", "tcp-connect", "windows-health", "linux-health", "exposure-rules", "evidence-chat"],
+                                           "capabilities": ["local-inventory", "tcp-connect", "network-workflow", "network-batch-discovery", "windows-health", "linux-health", "exposure-rules", "evidence-chat"],
+                                           "networkTools": network_capabilities(),
+                                           "network": local_interfaces(),
                                            "skills": skill_catalog()})
                 body = {}
                 if self.command == "POST":
@@ -44,7 +53,7 @@ def make_server(settings, runtime):
                     if not isinstance(body, dict):
                         raise ValueError("请求必须为对象")
                 if self.command == "POST" and path == "/v1/runs":
-                    return self.reply(200, runtime.create(body))
+                    return self.reply(200, run_snapshot(runtime.create(body)))
                 if self.command == 'POST' and path == '/v1/chat':
                     chat = {'requestId': body.get('requestId'), 'scope': body.get('scope', '127.0.0.1'),
                             'mode': 'chat', 'analyze': True, 'note': ''}
@@ -53,9 +62,9 @@ def make_server(settings, runtime):
                 if len(parts) >= 3 and parts[:2] == ["v1", "runs"]:
                     run_id = parts[2]
                     if self.command == "GET" and len(parts) == 3:
-                        return self.reply(200, runtime.store.get(run_id))
+                        return self.reply(200, run_snapshot(runtime.store.get(run_id)))
                     if self.command == "POST" and parts[3:] == ["commands"]:
-                        return self.reply(200, runtime.command(run_id, body.get("action")))
+                        return self.reply(200, run_snapshot(runtime.command(run_id, body.get("action"))))
                     if self.command == "POST" and parts[3:] == ["chat"]:
                         return self.reply(200, {"text": runtime.chat(run_id, body.get("question"))})
                 self.reply(404, {"error": "接口不存在"})

@@ -1,6 +1,7 @@
 import copy
 import json
 import threading
+import time
 from pathlib import Path
 
 
@@ -24,7 +25,16 @@ class RunStore:
         path = self.root / (run["id"] + ".json")
         temporary = path.with_suffix(".tmp")
         temporary.write_text(json.dumps(run, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(path)
+        # Windows readers/antivirus can briefly hold the destination. Retry only sharing
+        # failures, keeping the old JSON intact until replacement succeeds.
+        for attempt in range(4):
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError:
+                if attempt == 3:
+                    raise
+                time.sleep(.02 * (attempt + 1))
 
     def get(self, run_id):
         with self.lock:
