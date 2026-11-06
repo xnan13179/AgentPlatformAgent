@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tracegrid-agent"
 version = "0.1.0"
-description = "Local TraceGrid orchestration and collection agent"
+description = "TraceGrid outbound network discovery and host assessment collector"
 requires-python = ">=3.10"
 dependencies = []
 

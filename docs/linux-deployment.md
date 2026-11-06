@@ -1,48 +1,44 @@
-# Linux 部署与 Windows 本机联调
+# Linux 采集端部署与 Windows 联调
 
-Python 3.10+，运行代码无第三方 Python 依赖。Windows 使用 `.venv/Scripts/python.exe`，Linux 使用 `.venv/bin/python`，虚拟环境不可跨操作系统复制。
+控制中心和采集 Agent 可以在不同机器上运行。中心负责模型与任务管理，采集端负责目标网络中的实际检查。
 
-## Linux 前台启动
+## Linux 采集端
 
-把源码复制到目标 Linux，排除 `.venv/`、`.local/` 和 `__pycache__/`，在目标机重新初始化：
+1. 在控制中心登记 Agent 身份、站点和网络区域。将专属配置保存到 `/opt/tracegrid-agent/.local/worker.json`；扫描网段由部署主机的实际网卡和路由上报，无需预配置 CIDR 列表。
+2. 在目标机部署 Agent 代码和对应平台工具，不复制 Windows 虚拟环境。
+3. 创建运行环境并启动：
 
 ```bash
 cd /opt/tracegrid-agent
 python3 -m venv .venv
-.venv/bin/python scripts/bootstrap.py
-.venv/bin/python -m tracegrid
+.venv/bin/python -m tracegrid.worker
 ```
 
-初始化交互输入中转站密钥；不要在命令行参数、Git 或公开配置中放密钥。已配置固定的 Responses 地址、模型、high 推理和 store=false。后续改 `.local/settings.json` 需重启。把 `.local/` 权限限制给执行用户，例如 `chmod 700 .local`、`chmod 600 .local/*.json`。
+持续运行使用 `deploy/tracegrid-collector.service`。创建服务账号 `tracegrid`，给予项目只读权限与 `.local/` 写权限；私有目录建议 700、配置建议 600。默认普通账号运行，高权限检查由管理员按工具需要单独授权；不能读取的配置保持 unknown，不自动提权。
 
-若安装环境没有 venv 模块，按发行版提供 python3-venv。扩展审计可由管理员使用发行版包管理器安装 Lynis；程序不会自动安装工具或调用 sudo。
+采集端主动连接中心 HTTPS，正常模式不监听远程控制端口、不需要模型 API Key。网络发现按 Agent 所在位置的可达性执行。Windows 同样使用 `python -m tracegrid.worker`，但需要为 Windows 构建工具，某些原始报文检查还需要相应驱动及权限。
 
-## 持续运行
+## 中心与客户端
 
-`deploy/tracegrid-agent.service` 是 systemd 模板，默认程序在 `/opt/tracegrid-agent`，账号 `tracegrid`。先创建该服务账号、把 `.local/` 所有权交给它，再由管理员安装模板并启用服务。模板以普通用户运行并限制写入目录；nft、sshd 等因权限不可读会报告 unknown。需要更高检查覆盖时，应由管理员按实际环境单独配置权限，不静默提权。
-
-## Windows 客户端连接 Linux
-
-默认监听 `127.0.0.1:8765`，不直接暴露公网。Windows 可使用 SSH 转发：
+中心部署、HTTPS 反向代理、私有配置生成和多采集点启动见 [Server README](../../AgentPlatformServer/README.md)。客户端连接中心，不再给每个采集点建立 SSH 转发。
 
 ```powershell
-ssh -N -L 8765:127.0.0.1:8765 your-user@your-linux-host
-```
-
-将 Linux 的 `.local/client.json` 通过受控方式保存到 Windows 私有目录（只含服务令牌，没有模型密钥），然后在启动 Electron 的终端设置：
-
-```powershell
-$env:TRACEGRID_AGENT_PROFILE = 'C:\private\tracegrid-client.json'
+$env:TRACEGRID_SERVER_PROFILE = 'C:\private\tracegrid-client.json'
 npm run desktop
 ```
 
-不要用 Windows 本机生成的服务令牌连接 Linux；两端需使用同一个 client.json。远端检查执行在 Linux 主机上，输入范围从该主机的网络可达性解释。普通网页没有 Electron IPC，需要后续独立的鉴权代理适配。
+多个站点可以使用相同私网地址。必须为隔离的地址空间设置不同 siteId/networkId，汇总后才不会错误合并资产。同一 Agent 身份只运行一个采集进程；同一主机需运行多个实例时使用不同身份与独立的配置、数据目录。
+
+## 恢复与兼容
+
+`.local/worker-data/` 保存原始采集记录和游标，`.local/worker-data-dispatch/` 保存待确认派发。断网保留，恢复重传。中心不会把失联任务自动迁移到其他采集点，避免重复扫描；取消会保存当前原子操作返回的证据。
+
+旧 `.local/data/` 不删除，由中心迁移脚本只读导入。原单机模式仅在显式运行 `python -m tracegrid --standalone` 时启用；旧单机文档中的 HTTP/SSH 连接方式不属于新架构默认部署。
 
 ## 验证
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
-.venv/bin/python scripts/smoke_local.py
 ```
 
-添加 `--ai` 会使用实际中转站并消耗额度。Lynis 只在创建 local 任务时显式启用 extended 后执行；未安装或权限不足仍保留原生检查结果。Linux 部署文件已准备，不能把 Windows 联调成功当成 Linux 生产验收。
+多地点回归在 Server 项目使用两个合成采集点验证。Windows 联调不等于已完成 Linux 生产环境验收。

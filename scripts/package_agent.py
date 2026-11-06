@@ -17,7 +17,9 @@ def package(target=None):
     if output.exists():
         raise SystemExit('Bundle already exists; move it before packaging again: ' + str(output))
     output.mkdir(parents=True)
-    for name in ('tracegrid', 'skills', 'scripts', 'docs', 'tools'):
+    for name in ('tracegrid', 'skills', 'scripts', 'docs', 'tools', 'deploy', 'config'):
+        if not (ROOT / name).is_dir():
+            continue
         shutil.copytree(ROOT / name, output / name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', 'bin', 'share'))
     for name in ('README.md', 'pyproject.toml', '.gitignore'):
         shutil.copy2(ROOT / name, output / name)
@@ -44,7 +46,7 @@ def package(target=None):
     (output / 'tools/checksums.json').write_text(json.dumps(hashes, indent=2), encoding='utf-8')
     metadata = {'target': target,
                 'pythonRequired': '>=3.10', 'containsSecrets': False,
-                'note': 'Initialize private settings with scripts/bootstrap.py on the target; do not migrate a virtualenv.'}
+                'note': 'Provision this collector in AgentPlatformServer and save its private .local/worker.json on the target; do not migrate a virtualenv.'}
     (output / 'bundle.json').write_text(json.dumps(metadata, indent=2))
     if target.startswith('linux/'):
         # Windows cannot express executable Unix permission bits; set them in the migration archive.

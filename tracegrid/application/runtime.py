@@ -10,6 +10,7 @@ from ..domain.health import judge, health_assessment
 from .network_workflow import NetworkWorkflow
 from .failures import failure_details
 from .operations import evidence, node, now, operation
+from .chat_actions import ChatActions
 
 TERMINAL = {"completed", "partial", "cancelled", "failed"}
 
@@ -81,7 +82,7 @@ class Runtime:
             run = self.store.get(run_id)
             request = run["request"]
             if request['mode'] == 'chat':
-                self.store.update(run_id, lambda value: value.update(status='completed', summary='智能体对话已就绪。尚未执行采集；可询问体检工具、检查思路和下一步操作。'))
+                self.store.update(run_id, lambda value: value.update(status='completed', summary='智能体已就绪。可以直接要求发现指定内网资源、执行本机诊断或安全体检；实际采集将作为独立任务展示。'))
                 return
             if request["mode"] == "network":
                 if not self.network.execute(run_id):
@@ -198,17 +199,34 @@ class Runtime:
                     self._launch(run_id)
 
     def chat(self, run_id, question):
+        return self.chat_turn(run_id, question)['text']
+
+    def chat_turn(self, run_id, question, context=''):
         if not isinstance(question, str) or not question.strip() or len(question) > 4000:
             raise ValueError("请输入 1–4000 字的提问")
+        if not isinstance(context, str) or len(context) > 1000:
+            raise ValueError('界面上下文长度无效')
         if not self.chat_lock.acquire(blocking=False):
             raise ValueError("已有 AI 回答生成中，请稍后")
         try:
             run = self.store.get(run_id)
             history = run.get('conversation', [])
-            answer = self.assistant.answer(run, question, history)
+            actions = ChatActions(self, run_id, question)
+            actions.context = context
+            try:
+                answer = (self.assistant.chat(run, question, history, actions) if hasattr(self.assistant, 'chat')
+                          else self.assistant.answer(run, question, history))
+            except Exception:
+                if not actions.started_ids and not actions.cache:
+                    raise
+                # Model failure must not hide a dispatched task or repeat its commands on retry.
+                answer = '工具操作已记录，但模型总结未完成。请在执行时序查看原始证据。'
+                if actions.started_ids:
+                    answer += '\n后台任务已启动：' + '、'.join(actions.started_ids) + '；请在任务列表查看进度与结果。'
             self.store.update(run_id, lambda value: value.update(conversation=(
                 value.get('conversation', []) + [{'role': 'user', 'content': question[:4000]},
                                                   {'role': 'assistant', 'content': answer[:20000]}])[-40:]))
-            return answer
+            return {'text': answer, 'run': self.store.get(run_id),
+                    'startedRuns': [self.store.get(ident) for ident in actions.started_ids]}
         finally:
             self.chat_lock.release()

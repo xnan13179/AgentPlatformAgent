@@ -50,7 +50,7 @@ ZMap 与 Lynis 是 Linux 工具；Windows 通过 SDK TCP、ICMP、协议探测�
 .venv\Scripts\python.exe scripts\package_agent.py --target linux/amd64
 ```
 
-输出 `bundle/tracegrid-<平台>-<架构>/`，包含 Agent、Skill、工具 SDK/源码、该平台产物、数据文件、构建记录与许可证。Linux 还输出保留执行权限的 `.tar.gz`，适合从 Windows 转移。迁移到目标后创建该机器的虚拟环境，再运行 `scripts/bootstrap.py` 配置私有连接、`python -m tracegrid` 启动。
+输出 `bundle/tracegrid-<平台>-<架构>/`，包含 Agent、Skill、工具 SDK/源码、该平台产物、数据文件、构建记录与许可证。Linux 还输出保留执行权限的 `.tar.gz`，适合从 Windows 转移。迁移后执行 `python scripts/setup.py` 创建虚拟环境；在中心登记身份，将生成的配置放到采集端 `.local/worker.json`，再运行 `python -m tracegrid.worker`。采集模式不使用旧单机初始化脚本或模型密钥。
 
 Windows 与 Linux 产物分别构建；交叉编译并不证明已在目标 Linux 环境完成运行测试。迁移包不复制 `.local/settings.json`、通信令牌、任务证据、用户数据、源码缓存或 `.venv`。普通 Git 仅保存源码、锁定依赖、规则、脚本和文档。
 

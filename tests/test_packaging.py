@@ -12,7 +12,7 @@ class PackagingTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            for name in ('tracegrid', 'skills', 'scripts', 'docs', 'tools/sdk'):
+            for name in ('tracegrid', 'skills', 'scripts', 'docs', 'tools/sdk', 'deploy'):
                 (root / name).mkdir(parents=True)
                 (root / name / 'source.txt').write_text('synthetic source')
             for name in ('README.md', 'pyproject.toml', '.gitignore'):
@@ -27,6 +27,7 @@ class PackagingTests(unittest.TestCase):
             output = next((root / 'bundle').iterdir())
             self.assertTrue((output / 'tools/sdk/source.txt').is_file())
             self.assertTrue((output / 'tools/bin/synthetic-sdk').is_file())
+            self.assertTrue((output / 'deploy/source.txt').is_file())
             self.assertFalse((output / '.local').exists())
             self.assertFalse((output / '.venv').exists())
             self.assertFalse(any('PRIVATE-SENTINEL' in file.read_text() for file in output.rglob('*') if file.is_file()))

@@ -73,6 +73,9 @@ def validate_plan(raw):
         index = next(i for i, step in enumerate(normalized) if step['tool'] == 'tcp_connect') + 1
         normalized.insert(index, {'id': ident, 'tool': 'neighbor_refresh', 'dependsOn': [tcp_id],
                                   'reason': '探测会更新 ARP/邻居缓存，再读一次，保留阻止 ICMP/TCP 但回复 ARP 的设备线索'})
+    discovery = {step['id'] for step in normalized if SPECS[step['tool']][0] == '资源发现'}
+    if any(any(dep not in discovery for dep in step['dependsOn']) for step in normalized if step['id'] in discovery):
+        raise ValueError('资源发现不能依赖服务体检；请先完成发现阶段')
     return {'summary': raw['summary'][:1000], 'steps': normalized}
 
 

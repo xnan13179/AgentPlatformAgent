@@ -1,0 +1,213 @@
+"""Outbound worker: durable assignments, replayable snapshots and local scope enforcement."""
+import ipaddress
+import threading
+import time
+import uuid
+from pathlib import Path
+from ..application.operations import evidence, operation
+from ..domain.scope import validate_request
+from ..domain.network.plan import validate_plan
+from ..domain.run_state import retryable
+from ..domain.network.scopes import interface_scopes, contains_scope
+from ..storage.runs import RunStore
+from ..tools.interfaces import local_interfaces
+from ..tools.network.registry import capabilities
+from ..tools.system_commands import execute_command, execution_identity
+from .transport import CenterTransport
+from .planner import executor_runtime, CenterPlan
+
+
+NoModel = CenterPlan  # Compatibility name for injected collector tests.
+
+
+class Collector:
+    def __init__(self, settings, transport=None, runtime=None, describe=None):
+        self.settings = settings
+        settings.validate()
+        self.transport = transport or CenterTransport(settings)
+        self.store = runtime.store if runtime else RunStore(settings.data_dir)
+        self.runtime = runtime or executor_runtime(self.store, choose_step=self._choose_step)
+        self.describe = describe or (lambda: {'version': '0.3.0', 'agentLoopVersion': 1, 'network': local_interfaces(),
+                                              'networkTools': capabilities(), 'execution': execution_identity()})
+        self.read_network = (lambda: describe().get('network', {})) if describe else local_interfaces
+        self.pending = RunStore(Path(settings.data_dir).parent / (Path(settings.data_dir).name + '-dispatch'))
+        self.describe_cache = None
+        self.network_checked_at = 0
+        self.ticks = 0
+
+    def _validate(self, assignment):
+        if assignment.get('protocolVersion') != 1:
+            raise ValueError('中心执行协议版本不兼容')
+        if assignment.get('agentId') != self.settings.agent_id:
+            raise ValueError('派发给其他采集点的任务')
+        if str(uuid.UUID(assignment['id'])) != assignment['id']:
+            raise ValueError('任务 ID 无效')
+        request = assignment['executionRequest']
+        mode = request['mode']
+        check = {**request, 'approved': True}
+        if mode == 'diagnostic':
+            check['mode'] = 'local'
+            check.pop('commandId', None)
+        normalized = validate_request(check)
+        if mode == 'diagnostic':
+            normalized.update(mode=mode, commandId=request['commandId'])
+            if request['commandId'] not in ('host_identity', 'network_interfaces', 'routing_table', 'listening_ports', 'firewall_status'):
+                raise ValueError('未注册的诊断命令')
+        if normalized != request or request['analyze'] or request['requestId'] != assignment['id']:
+            raise ValueError('任务参数必须规范化且禁止在采集端调用模型')
+        if mode == 'network':
+            plan = assignment.get('plan') or {}
+            validate_plan({key: plan[key] for key in ('summary', 'steps')})
+
+    def _accept(self, assignment):
+        self._validate(assignment)
+        ident = assignment['id']
+        try:
+            delivery = self.pending.get(ident)
+            if delivery['assignment']['leaseToken'] != assignment['leaseToken']:
+                raise ValueError('租约身份变化，保留已有证据并停止')
+        except KeyError:
+            delivery = {'id': ident, 'status': 'stored', 'revision': 1, 'request': {'requestId': ident},
+                        'assignment': assignment, 'ackedRevision': 0, 'commandVersion': -1}
+            self.pending.create(delivery)
+        try:
+            run = self.store.get(ident)
+            return run
+        except KeyError:
+            request = assignment['executionRequest']
+            run = {'id': ident, 'revision': 1, 'status': 'paused', 'phase': 'collecting', 'createdAt': '',
+                   'request': request, 'operations': [], 'evidence': [], 'processed': 0, 'total': 0,
+                   'analysisDone': False, 'summary': '', 'error': '', 'agentLoop': assignment.get('agentLoop', False)}
+            if request['mode'] in ('local', 'diagnostic'):
+                run['total'] = 1
+            elif request['mode'] == 'tcp':
+                run['total'] = len(list(ipaddress.ip_network(request['scope']).hosts()))
+            if assignment.get('plan'):
+                run.update(plan=assignment['plan'], stepResults={}, total=len(assignment['plan']['steps']))
+            self.store.create(run)
+            return run
+
+    def _choose_step(self, ident):
+        delivery = self.pending.get(ident)
+        run = self.store.get(ident)
+        if run['status'] != 'running':
+            return None
+        try:
+            decision = self.transport.request('runs/' + ident + '/decision', {
+                'leaseToken': delivery['assignment']['leaseToken'], 'snapshot': run}, timeout=110)
+        except Exception:
+            # Decision transport outage must not drop evidence or spin an unbounded relaunch loop.
+            self.store.update(ident, lambda value: value.update(status='paused', error='中心决策暂不可用；已有证据保留，连接恢复后继续。'))
+            return None
+        if decision.get('deferred'):
+            self.store.update(ident, lambda value: value.update(status='paused'))
+            return None
+        if decision.get('done'):
+            raise ValueError('中心返回完成但本地仍有待执行操作；保留证据并停止')
+        if self.store.get(ident)['status'] != 'running':
+            return None
+        def save(value):
+            decisions = value.setdefault('decisions', [])
+            if not any(item.get('checkpoint') == decision['checkpoint'] for item in decisions):
+                decisions.append(decision)
+                name = next(step['tool'] for step in value['plan']['steps'] if step['id'] == decision['stepId'])
+                from ..domain.network.plan import SPECS
+                operation(value, ('智能体安排 · ' if decision['source'] == 'model' else '计划回退 · ') + SPECS[name][1], decision['reason'])
+        self.store.update(ident, save)
+        return decision['stepId']
+
+    def _control(self, assignment):
+        ident = assignment['id']
+        run = self.store.get(ident)
+        delivery = self.pending.get(ident)
+        desired = assignment['desiredStatus']
+        if assignment['commandVersion'] <= delivery['commandVersion'] and not delivery.get('recovered'):
+            # After process restart RunStore pauses unfinished work; continue only with center permission.
+            if run['status'] != 'paused' or desired != 'running':
+                return
+        starting = desired == 'running' and (run['status'] == 'paused' or retryable(run))
+        if starting and run['request']['mode'] in ('network', 'tcp'):
+            current_network = self.read_network()
+            current_scopes = interface_scopes(current_network)
+            if not contains_scope(current_scopes, run['request']['scope']):
+                def reject(value):
+                    ref = evidence(value, 'agent-network-preflight', {'network': current_network,
+                        'requestedScope': value['request']['scope'], 'status': 'rejected'})
+                    message = '任务范围不在 Agent 当前网络中，请刷新网段后新建任务。未启动新的扫描工具；已有证据保留。'
+                    operation(value, '网络环境已变化 · 未执行扫描', message, evidence=ref)
+                    value.update(status='failed', phase='finished', error=message, summary=message)
+                self.store.update(ident, reject)
+                self.pending.update(ident, lambda value: value.update(status='stored', commandVersion=assignment['commandVersion']))
+                return
+        if desired == 'running' and retryable(run):
+            self.pending.update(ident, lambda value: value.update(status='stored'))
+            self.runtime.command(ident, 'resume')
+        elif run['status'] not in ('completed', 'partial', 'cancelled', 'failed'):
+            if desired == 'running' and run['status'] != 'running':
+                self.store.update(ident, lambda value: value.update(status='running'))
+                if run['request']['mode'] == 'diagnostic':
+                    worker = threading.Thread(target=self._diagnose, args=(ident,), daemon=True)
+                    self.runtime.workers[ident] = worker
+                    worker.start()
+                else:
+                    self.runtime._launch(ident)
+            elif desired == 'paused' and run['status'] == 'running':
+                self.runtime.command(ident, 'pause')
+            elif desired == 'cancelled':
+                self.runtime.command(ident, 'cancel')
+        self.pending.update(ident, lambda value: value.update(commandVersion=assignment['commandVersion']))
+
+    def _diagnose(self, ident):
+        try:
+            record = execute_command(self.store.get(ident)['request']['commandId'])
+            def save(value):
+                ref = evidence(value, 'diagnostic-command', record)
+                operation(value, '系统诊断 · ' + record['name'], record.get('output') or record.get('reason', ''), evidence=ref)
+                state = 'completed' if record['status'] == 'completed' else 'partial'
+                value.update(status=value['status'] if value['status'] == 'cancelled' else state, phase='finished',
+                             processed=1, total=1, summary='本机诊断：' + record['status'] + '；原始输出已保存，非整机安全结论。')
+            self.store.update(ident, save)
+        except Exception as error:
+            self.store.update(ident, lambda value: value.update(status='failed', phase='finished',
+                              error='诊断命令执行中断（' + type(error).__name__ + '）；已有证据保留。'))
+        finally:
+            self.runtime.workers.pop(ident, None)
+
+    def _report(self, delivery):
+        ident = delivery['id']
+        run = self.store.get(ident)
+        worker = self.runtime.workers.get(ident)
+        if run['status'] in ('completed', 'partial', 'cancelled', 'failed') and worker and worker.is_alive():
+            return  # Cancellation retains the last in-flight atomic result before the terminal snapshot.
+        reply = self.transport.request('runs/' + ident + '/report', {'leaseToken': delivery['assignment']['leaseToken'], 'snapshot': run})
+        self.pending.update(ident, lambda value: value.update(ackedRevision=reply['ackRevision'],
+            status='acknowledged' if run['status'] in ('completed', 'partial', 'cancelled', 'failed') else 'stored'))
+        assignment = {**delivery['assignment'], 'desiredStatus': reply['desiredStatus'], 'commandVersion': reply['commandVersion']}
+        self._control(assignment)
+
+    def tick(self):
+        # Refresh OS/network capabilities periodically; no actual remote probes occur here.
+        if self.describe_cache is None or self.ticks % 15 == 0:
+            self.describe_cache = self.describe()
+            self.network_checked_at = time.monotonic()
+        elif time.monotonic() - self.network_checked_at >= 10:
+            self.describe_cache['network'] = self.read_network()
+            self.network_checked_at = time.monotonic()
+        self.transport.request('heartbeat', {**self.describe_cache, 'protocolVersion': 1})
+        self.ticks += 1
+        for delivery in self.pending.runs.values():
+            if delivery['status'] != 'acknowledged':
+                self._report(self.pending.get(delivery['id']))
+        assignment = self.transport.request('claim', {})['assignment']
+        if assignment:
+            self._accept(assignment)
+            self._control(assignment)
+            self._report(self.pending.get(assignment['id']))
+
+    def serve(self, stopped):
+        while not stopped.is_set():
+            try:
+                self.tick()
+            except Exception as error:
+                print('Center sync deferred (' + type(error).__name__ + '); local evidence retained.', flush=True)
+            stopped.wait(self.settings.interval)

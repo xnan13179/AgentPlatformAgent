@@ -3,11 +3,13 @@ from ..domain.scope import targets
 from ..domain.network.plan import default_plan, validate_plan, SPECS
 from ..domain.network.review import review_service, service_assessment
 from ..domain.assessment import assess
+from ..domain.evidence_view import evidence_view
 from ..tools.network.registry import NetworkTools
 from .operations import evidence, operation
 from .network_projection import observe_hosts, inventory
 from .network_execution import execute_unit, has_gaps
 from ..domain.network.batches import discovery_scopes, scanner_units, host_units
+from ..domain.network.actions import eligible_steps, DONE
 
 
 def finish_step(value, step, units):
@@ -50,10 +52,23 @@ class NetworkWorkflow:
                 operation(value, 'Agent 操作计划 · ' + ('模型规划' if source == 'model' else '基线回退'),
                           plan['summary'] + '\n' + reason + '\n' + '\n'.join(f"{i+1}. {SPECS[s['tool']][1]}：{s['reason']}" for i, s in enumerate(plan['steps'])))
             self.store.update(run_id, save)
-        for step in self.store.get(run_id)['plan']['steps']:
+        while True:
             if not self.active(run_id):
                 return False
             run = self.store.get(run_id)
+            pending = [step for step in run['plan']['steps'] if run.get('stepResults', {}).get(step['id'], {}).get('status') not in DONE]
+            if not pending:
+                break
+            if run.get('agentLoop') and hasattr(self.assistant, 'choose_step'):
+                selected = self.assistant.choose_step(run_id)
+                if selected is None:
+                    return False
+                ready = eligible_steps(run['plan'], run.get('stepResults', {}))
+                step = next((step for step in ready if step['id'] == selected), None)
+                if not step:
+                    raise ValueError('中心选择未就绪或已完成的操作，未执行工具')
+            else:
+                step = pending[0]
             state = run.get('stepResults', {}).get(step['id'], {})
             if state.get('status') in ('completed', 'skipped', 'partial'):
                 continue
@@ -117,7 +132,7 @@ class NetworkWorkflow:
                     tool = step['tool']
                     ref = evidence(value, tool, result)
                     operation(value, SPECS[tool][1] + (' · ' + unit['target'] if unit['target'] else ''),
-                              result.get('reason') or str(result)[:3000], 'health' if tool in ('exposure_review', 'http_headers', 'tls_certificate') else 'topology', evidence=ref)
+                              evidence_view(tool, result)['summary'], 'health' if tool in ('exposure_review', 'http_headers', 'tls_certificate') else 'topology', evidence=ref)
                     observe_hosts(value, tool, result, ref)
                     if tool in ('http_headers', 'tls_certificate', 'ssh_banner', 'nuclei_baseline') and unit['target'] and unit['ports']:
                         normalized = {**result, 'target': unit['target'], 'port': unit['ports'][0]}
