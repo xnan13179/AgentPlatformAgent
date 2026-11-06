@@ -6,27 +6,91 @@ Python 服务使用标准库，要求 Python 3.10+，无第三方 Python 运行�
 
 全新拉取执行 `python scripts/setup.py --tools sdk`（Linux 用 `python3`），自动创建虚拟环境并从锁定源码构建 SDK。Nmap 等完整源码构建用 `--tools all`，依赖见 [工具子系统](tools/README.md)。只用内置协议可选 `--tools none`。安装不复制开发者的 `.local`，也不启动服务；由中心生成自己的身份配置，模板在 `config/worker.example.json`。
 
-## 采集端启动（新架构默认入口）
+## 获取代码与部署准备
 
 本项目是分布式智能体的采集执行端。模型 API、对话、规划、逐步决策和集中任务存储由同级 `AgentPlatformServer` 控制中心承担；客户端只连接中心。各地点可以部署相同代码的多个 Agent 实例。
 
-1. 在控制中心登记独立的 `agentId/siteId/networkId`，生成该 Agent 的私有配置；无需预填扫描网段。
-2. 将配置通过受控方式放到当前项目 `.local/worker.json`。该文件包含中心地址和采集身份令牌，不含模型密钥或静态网络允许列表。
-3. 在目标系统创建虚拟环境并启动：
+当前部署分支为 `featureLou`。准备 Git、Python 3.10+；构建 Naabu/Nuclei SDK 还需要 Go，工具链版本由仓库 `go.mod` 约束。首次构建需要下载源码与依赖。
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\python.exe -m tracegrid.worker
+git clone --branch featureLou https://github.com/xnan13179/AgentPlatformAgent.git
+cd AgentPlatformAgent
 ```
 
-Linux 使用：
+每个采集点在中心登记独立 `agentId/siteId/networkId`；中心生成的专属配置放到本项目 `.local/worker.json`。该文件包含中心地址和采集令牌，不含模型密钥，也不需要手工填写扫描网段。全新拉取不带 `.local`，须初始化后再运行。
+
+## Windows 本地部署
+
+在 Agent 根目录准备环境和 SDK：
+
+```powershell
+python scripts/setup.py --tools sdk
+```
+
+本机联调时先在同级 Server 项目初始化并启动中心，由中心直接生成本项目配置：
+
+```powershell
+cd ..\AgentPlatformServer
+python scripts/setup.py
+.\.venv\Scripts\python.exe scripts\bootstrap.py --worker-profile ..\AgentPlatformAgent\.local\worker.json
+.\.venv\Scripts\python.exe -m tracegrid_server
+```
+
+在另一个终端进入 Agent 目录执行：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_tools.py
+.\.venv\Scripts\python.exe -m tracegrid.worker
+```
+
+之后启动客户端，在“检查连接”中确认 Agent 在线及网段正确。连接远程中心时，直接使用该中心交付的 Agent 配置，不要另外在本机初始化一套中心。
+
+只运行内置协议采集可用 `python scripts/setup.py --tools none`，此时未构建的工具会明确跳过。`--tools sdk` 只构建 Naabu/Nuclei SDK；Windows 还需 Nmap 时运行 `python scripts/setup.py --tools all`，要求 CMake 和 Visual Studio 2022 C++ 工具链。部分原始报文模式仍取决于系统驱动与运行权限，当前进程的实际能力会报告给中心。
+
+## Linux 采集点部署
+
+以下以 Debian/Ubuntu、systemd 和 `/opt/tracegrid-agent` 为例。准备 Python 3.10+、Go；中心必须已通过 HTTPS 对该地点可达。按实际环境安装 Go，其余基础依赖可执行：
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m tracegrid.worker
+sudo apt-get update
+sudo apt-get install python3 python3-venv git
+sudo git clone --branch featureLou https://github.com/xnan13179/AgentPlatformAgent.git /opt/tracegrid-agent
+sudo useradd --system --user-group --home-dir /opt/tracegrid-agent --shell /usr/sbin/nologin tracegrid
+sudo chown -R tracegrid:tracegrid /opt/tracegrid-agent
+cd /opt/tracegrid-agent
+sudo -u tracegrid python3 scripts/setup.py --tools sdk
 ```
 
-`python -m tracegrid` 默认也是采集模式。配置与中心初始化说明见 [控制中心 README](../AgentPlatformServer/README.md)。默认每 2 秒主动连接中心，回传原始证据；不监听外部命令端口。远程中心必须使用 HTTPS，回环联调可用 HTTP。
+`tracegrid` 账号已存在时跳过 `useradd`，并确保该账号可执行 Go。由中心管理员登记本站点，交付专属身份文件；假设它已通过受控方式放在本机 `/tmp/office-a.json`：
+
+```bash
+sudo install -d -m 700 -o tracegrid -g tracegrid /opt/tracegrid-agent/.local
+sudo install -m 600 -o tracegrid -g tracegrid /tmp/office-a.json /opt/tracegrid-agent/.local/worker.json
+sudo -u tracegrid .venv/bin/python scripts/check_tools.py
+sudo install -m 644 deploy/tracegrid-collector.service /etc/systemd/system/tracegrid-collector.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now tracegrid-collector
+sudo systemctl status tracegrid-collector --no-pager
+```
+
+使用其他项目路径时，同步修改服务模板的 `WorkingDirectory`、`ExecStart` 和 `ReadWritePaths`。默认以普通服务账号运行；原始报文扫描和部分系统审计需要对应权限，可由管理员按实际部署调整服务账号及权限。没有权限的检查记录为跳过或未知，不能算作通过。日志使用 `sudo journalctl -u tracegrid-collector -n 100 --no-pager` 查看。
+
+如需一并从源码构建 Nmap、ZMap、Lynis，先安装编译依赖，再构建完整工具组：
+
+```bash
+sudo apt-get install build-essential cmake pkg-config libpcap-dev libgmp-dev libjson-c-dev libunistring-dev libssl-dev
+sudo -u tracegrid python3 scripts/setup.py --tools all
+sudo -u tracegrid .venv/bin/python scripts/check_tools.py
+sudo systemctl restart tracegrid-collector
+```
+
+若只想前台联调，先停止同身份的服务，再在 Agent 根目录运行 `.venv/bin/python -m tracegrid.worker`。Windows 与 Linux 的虚拟环境和工具产物分别构建；不要直接复制 Windows 的 `.venv` 到 Linux。工具源码构建细节见 [工具子系统](tools/README.md)。
+
+## 连接与多地点运行
+
+`python -m tracegrid` 默认也是采集模式；模块参数应为 `-m tracegrid.worker`，不能写成 `-m .\tracegrid\`。配置生成和远程中心部署见 [控制中心 README](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/README.md)。默认每 2 秒主动连接中心，回传原始证据；不监听外部命令端口。远程中心使用 HTTPS 并校验证书，回环联调可用 `http://127.0.0.1:8766`。
+
+每个地点使用独立 Agent 身份；同身份同时只运行一个进程。同主机多实例需通过 `TRACEGRID_WORKER_CONFIG` 指定不同私有配置，并在各配置中设置不同 `dataDir`，避免共用执行游标。各地点可以使用重叠私网地址，由 `siteId/networkId` 隔离。中心新增身份后需要重启加载，客户端点击“检查连接”获取更新。
 
 每个采集点同一时间执行一个任务，不同地点可并行。Agent 定期读取实际网卡和默认路由并上报中心，客户端从中心获取当前网络。开始或恢复扫描前再次读取本机网卡核对任务范围；若网段已经变化则保留记录、明确结束该任务并继续后续队列。旧任务不会自动改写目标。正常采集链路不需要模型密钥、不调用模型。
 
@@ -38,7 +102,7 @@ python3 -m venv .venv
 
 采集端不直接调用模型，也不需要模型密钥。它负责操作系统接口、SDK/协议工具、主机体检 Skill、执行游标和证据回传；中心负责目标分解、工具安排、短期任务状态及同地点历史摘要。模型只能选择已注册的操作，不能向采集端注入任意 shell 文本。权限来自采集进程的实际启动账号。
 
-资源发现、服务体检与风险复核是独立能力组合；已有适配器可直接接入执行器，因此当前未额外部署 MCP。此处不是外部 Skill/MCP 自动发现系统，后续扩展仍需注册工具、参数校验与结果适配。完整职责和恢复语义见 [智能体架构](../AgentPlatformServer/docs/agent-architecture.md)。
+资源发现、服务体检与风险复核是独立能力组合；已有适配器可直接接入执行器，因此当前未额外部署 MCP。此处不是外部 Skill/MCP 自动发现系统，后续扩展仍需注册工具、参数校验与结果适配。完整职责和恢复语义见 [智能体架构](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/agent-architecture.md)。
 
 ## 兼容旧版与历史数据
 
