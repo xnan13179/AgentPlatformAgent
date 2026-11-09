@@ -28,6 +28,8 @@
 | 服务识别 | ssh_banner | 自有协议实现，只读取 Banner，不登录 |
 | 服务体检 | http_headers | HEAD，不跟随重定向，不保存正文/Cookie |
 | 服务体检 | tls_certificate | 自有 TLS 库接口，证书信任、IP 匹配与时效；不是全密码套件审计 |
+| 服务识别 | device_identity / nmap_smb_identity | HTTP/IPP 属性、SMB 系统声明，类型与角色分开保留 |
+| 服务体检 | nuclei_checks | 模型为已观测 IP/端口选择项目模板 ID；具体配置问题、影响、建议与证据 |
 | 服务体检 | nuclei_baseline | 项目 SDK，嵌入 HEAD-only 配置规则；匹配是复核项，无匹配为未知 |
 | 风险分析 | exposure_review | 确定性暴露面规则 + 服务体检汇总 + 输入证据引用 |
 | 主机体检 | windows-health / linux-health | 独立本机 Skill，配置、账号、补丁等读数；Linux 可选 Lynis |

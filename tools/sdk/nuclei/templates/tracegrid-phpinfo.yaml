@@ -1,0 +1,18 @@
+id: tracegrid-phpinfo
+info:
+  name: Public PHP diagnostic page
+  author: tracegrid
+  severity: medium
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/phpinfo.php"
+    redirects: false
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: body
+        condition: and
+        words: ['PHP Version', 'PHP Extension', 'PHP API']

@@ -1,0 +1,21 @@
+id: tracegrid-directory-index
+info:
+  name: Public directory index
+  author: tracegrid
+  severity: low
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/"
+    redirects: false
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex:
+          - '(?i)<title>\s*(index of /|directory listing for /)'
+      - type: word
+        part: body
+        words: ['href=']

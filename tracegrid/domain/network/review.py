@@ -2,6 +2,7 @@
 from ..health import health_assessment
 from .plan import SPECS
 from .nse_review import review_scripts
+from .issues import issues, severity_of
 
 
 def review_service(tool, result, ref):
@@ -27,16 +28,29 @@ def review_service(tool, result, ref):
             detail = 'Nuclei HEAD 规则匹配到缺少 nosniff 响应头，需结合应用复核。' if result.get('matches') else '本项目 HTTP 规则无匹配；不能据此判定通过或不存在漏洞。'
         elif tool.startswith('nmap_'):
             status, detail = review_scripts(result)
-    return {'id': f"{tool}-{result['port']}", 'title': SPECS[tool][1] + f" · TCP/{result['port']}",
+    findings = issues(tool, result, ref)
+    if tool != 'nuclei_baseline':
+        status = 'review' if findings else 'unknown' if not result.get('available') or tool.startswith('nmap_') or tool == 'nuclei_checks' else 'pass'
+        if tool == 'http_headers' and not findings:
+            status = 'pass' if result.get('headers', {}).get('content-type', '').lower().startswith('text/html') and 200 <= result.get('httpStatus', 0) < 300 else 'unknown'
+        if findings:
+            detail = '；'.join(item['title'] for item in findings)
+        elif tool == 'http_headers' and status == 'unknown':
+            detail = '当前响应不是成功的 HTML 页面，浏览器策略检查不适用或证据不足。'
+        elif tool == 'nuclei_checks':
+            detail = result.get('reason', '所选规则未命中；不代表整个资产没有问题。')
+    return {'findings': findings, 'id': f"{tool}-{result['port']}", 'title': SPECS[tool][1] + f" · TCP/{result['port']}",
             'status': status, 'detail': detail, 'evidence': ref,
             'recommendation': '结合应用用途、组织基线和原始证据复核；检测候选不等于漏洞利用成功。'}
 
 
 def service_assessment(asset, checks):
     result = health_assessment(asset, checks)
-    for finding in result['findings']:
-        finding['category'] = '网络服务配置'
+    legacy_ids = {check['id'] for check in checks if 'findings' not in check}
+    legacy = [{**finding, 'category': '历史服务检查', 'status': '历史记录，待复核'} for finding in result['findings'] if finding['id'] in legacy_ids]
+    result['findings'] = legacy + [finding for check in checks for finding in check.get('findings', [])]
+    result['severity'] = severity_of(result['findings'])
     result['coverage'] = 'service-baseline'
-    result['summary'] = f"服务检查 {len(checks)} 项：通过 {sum(c['status']=='pass' for c in checks)}，需复核 {sum(c['status']=='review' for c in checks)}，未知 {sum(c['status']=='unknown' for c in checks)}。仅覆盖实际返回的协议、配置与检测项目，未执行漏洞利用或远程主机配置审计。"
+    result['summary'] = f"服务检查 {len(checks)} 项：通过 {sum(c['status']=='pass' for c in checks)}，需复核 {sum(c['status']=='review' for c in checks)}，未知 {sum(c['status']=='unknown' for c in checks)}。仅覆盖实际返回的协议、配置与检测项目，设备问题按实际响应判定；未获取远程主机的账号、补丁和完整配置。"
     result['source'] = '实际网络探测证据 · 服务层体检规则'
     return result

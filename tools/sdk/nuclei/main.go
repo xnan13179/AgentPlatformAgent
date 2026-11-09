@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
+	"embed"
+	"encoding/json"
 	"fmt"
 	nuclei "github.com/projectdiscovery/nuclei/v3/lib"
 	"github.com/projectdiscovery/nuclei/v3/pkg/output"
@@ -17,6 +18,9 @@ import (
 
 //go:embed baseline.yaml
 var baseline []byte
+
+//go:embed templates/*
+var templates embed.FS
 
 func execute(validate bool) error {
 	var r common.Request
@@ -39,8 +43,49 @@ func execute(validate bool) error {
 	if err := os.WriteFile(template, baseline, 0600); err != nil {
 		return err
 	}
+	paths := []string{template}
+	allowed := map[string]bool{"tracegrid-http-baseline": true}
+	hashes := map[string]string{"tracegrid-http-baseline": fmt.Sprintf("%x", sha256.Sum256(baseline))}
+	if len(r.TemplateIDs) > 0 || validate {
+		var catalog []map[string]any
+		data, _ := templates.ReadFile("templates/catalog.json")
+		if err := json.Unmarshal(data, &catalog); err != nil {
+			return err
+		}
+		entries := map[string]bool{}
+		for _, item := range catalog {
+			entries[item["id"].(string)] = true
+		}
+		ids := r.TemplateIDs
+		if validate {
+			for _, item := range catalog {
+				ids = append(ids, item["id"].(string))
+			}
+		}
+		paths = nil
+		allowed = map[string]bool{}
+		if len(ids) > 8 {
+			return fmt.Errorf("too many templates")
+		}
+		for _, id := range ids {
+			if !entries[id] || allowed[id] {
+				return fmt.Errorf("unregistered or duplicate template")
+			}
+			allowed[id] = true
+			data, err := templates.ReadFile("templates/" + id + ".yaml")
+			if err != nil {
+				return err
+			}
+			hashes[id] = fmt.Sprintf("%x", sha256.Sum256(data))
+			path := filepath.Join(directory, id+".yaml")
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				return err
+			}
+			paths = append(paths, path)
+		}
+	}
 	opts := types.DefaultOptions()
-	opts.Templates = []string{template}
+	opts.Templates = paths
 	opts.NoInteractsh = true
 	opts.DisableRedirects = true
 	opts.EnableCloudUpload = false
@@ -65,26 +110,32 @@ func execute(validate bool) error {
 	if err := engine.LoadAllTemplates(); err != nil {
 		return err
 	}
-	if len(engine.GetTemplates()) != 1 {
+	if len(engine.GetTemplates()) != len(paths) {
 		return fmt.Errorf("project template not loaded")
 	}
 	if validate {
-		return common.Write(map[string]any{"valid": true, "templates": 1, "scanned": false})
+		return common.Write(map[string]any{"valid": true, "templates": len(paths), "scanned": false})
 	}
 	scheme := "http"
 	if r.Ports[0] == 443 || r.Ports[0] == 8443 {
 		scheme = "https"
 	}
+	if r.Scheme != "" {
+		if r.Scheme != "http" && r.Scheme != "https" {
+			return fmt.Errorf("invalid scheme")
+		}
+		scheme = r.Scheme
+	}
 	engine.LoadTargets([]string{fmt.Sprintf("%s://%s:%d", scheme, r.Target, r.Ports[0])}, false)
 	matches := []map[string]any{}
 	var mutex sync.Mutex
 	err = engine.ExecuteWithCallback(func(event *output.ResultEvent) {
-		if event.TemplateID != "tracegrid-http-baseline" {
+		if !allowed[event.TemplateID] {
 			return
 		}
 		mutex.Lock()
 		defer mutex.Unlock()
-		matches = append(matches, map[string]any{"templateId": event.TemplateID, "title": "HTTP response baseline", "severity": "info", "target": r.Target, "port": r.Ports[0]})
+		matches = append(matches, map[string]any{"templateId": event.TemplateID, "title": event.Info.Name, "severity": event.Info.SeverityHolder.Severity.String(), "matchedAt": event.Matched, "target": r.Target, "port": r.Ports[0]})
 	})
 	if err != nil {
 		return err
@@ -93,13 +144,13 @@ func execute(validate bool) error {
 		return ctx.Err()
 	}
 	return common.Write(map[string]any{"available": true, "status": "completed", "target": r.Target, "port": r.Ports[0],
-		"profile": "nuclei-sdk-head-baseline", "templateSha256": fmt.Sprintf("%x", sha256.Sum256(baseline)), "matches": matches,
-		"coverage": "HEAD response configuration rule only; no match does not establish compliance"})
+		"profile": "nuclei-sdk-project-checks", "selectedTemplates": r.TemplateIDs, "templateHashes": hashes, "templateSha256": fmt.Sprintf("%x", sha256.Sum256(baseline)), "matches": matches,
+		"coverage": "Selected project rules only; no match does not establish compliance"})
 }
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println("tracegrid-nuclei-sdk v1 / nuclei v3.11.1")
+		fmt.Println("tracegrid-nuclei-sdk v2 / nuclei v3.11.1")
 		return
 	}
 	validate := len(os.Args) == 2 && os.Args[1] == "--validate"

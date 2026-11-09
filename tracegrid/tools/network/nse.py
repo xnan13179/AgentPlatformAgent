@@ -1,5 +1,6 @@
 """Audited NSE profiles. No arbitrary scripts, shell flags, credentials or target expansion."""
 import ipaddress
+import re
 import os
 import subprocess
 import tempfile
@@ -8,6 +9,7 @@ from xml.etree import ElementTree as ET
 from ..binaries import executable
 
 PROFILES = {
+    'nmap_smb_identity': ({139, 445}, ('smb-os-discovery',)),
     'nmap_smb_audit': ({139, 445}, ('smb-protocols', 'smb2-security-mode')),
     'nmap_ssh_audit': ({22}, ('ssh2-enum-algos', 'ssh-hostkey')),
     'nmap_tls_audit': ({443, 465, 636, 853, 993, 995, 8443}, ('ssl-enum-ciphers', 'ssl-cert')),
@@ -33,7 +35,8 @@ def parse_scripts(data, target, port, allowed):
         for script in elements:
             if script.get('id') not in allowed:
                 raise ValueError('NSE 返回未选择的脚本')
-            scripts.append({'id': script.get('id'), 'output': script.get('output', '')[:18000]})
+            fields = {item.get('key'): (item.text or '')[:2000] for item in script.findall('elem') if item.get('key')}
+            scripts.append({'id': script.get('id'), 'output': script.get('output', '')[:18000], **({'fields': fields} if fields else {})})
     return scripts
 
 
@@ -52,7 +55,7 @@ def nse_audit(profile, target, port):
         args = [binary, '-n', '--unprivileged', '-sT', '-Pn', '-sV', '--version-light',
                 '--max-retries', '1', '--max-rate', '32', '--script-timeout', '20s', '--host-timeout', '60s',
                 '-p', str(port), '--script', ','.join(scripts), '-oX', str(output), target]
-        if profile in ('nmap_smb_audit', 'nmap_smb_vuln'):
+        if profile in ('nmap_smb_audit', 'nmap_smb_vuln', 'nmap_smb_identity'):
             args[1:1] = ['--script-args', 'smbport=' + str(port)]
         for directory in (Path(binary).parent.parent / 'share/nmap', Path(binary).parent):
             if (directory / 'nmap-services').is_file():
@@ -64,7 +67,15 @@ def nse_audit(profile, target, port):
             if result.returncode or not output.is_file() or output.stat().st_size > 4 * 1024 * 1024:
                 raise ValueError('NSE 执行不完整')
             records = parse_scripts(output.read_text(encoding='utf-8'), target, port, scripts)
-            return {**base, 'available': True, 'status': 'completed', 'scripts': records,
+            hosts = []
+            if profile == 'nmap_smb_identity':
+                text = '\n'.join(item['output'] for item in records)
+                attrs = {}
+                for label, key in [('OS', 'os'), ('Computer name', 'computerName'), ('Domain name', 'domain')]:
+                    match = re.search(r'(?im)^\s*' + label + r':\s*([^\r\n]+)', text)
+                    if match: attrs[key] = match.group(1)[:300]
+                if attrs: hosts = [{'ip': target, 'services': [], 'identity': {'protocol': 'smb', **attrs}}]
+            return {**base, 'hosts': hosts, 'available': True, 'status': 'completed', 'scripts': records,
                     'reason': f'执行 {len(scripts)} 个已登记脚本，取得 {len(records)} 条脚本输出；未返回项目不计为通过。'}
         except (OSError, ValueError, ET.ParseError, subprocess.TimeoutExpired):
             return {**base, 'available': False, 'status': 'unknown', 'reason': 'NSE 未完整返回：工具、脚本库、权限、超时或协议不适用；后续操作继续'}

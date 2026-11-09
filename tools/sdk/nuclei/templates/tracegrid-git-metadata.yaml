@@ -1,0 +1,18 @@
+id: tracegrid-git-metadata
+info:
+  name: Public Git metadata
+  author: tracegrid
+  severity: medium
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/.git/HEAD"
+    redirects: false
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: regex
+        part: body
+        regex:
+          - '(?m)^ref: refs/heads/[a-zA-Z0-9_./-]+\s*$'

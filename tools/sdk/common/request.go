@@ -10,10 +10,12 @@ import (
 )
 
 type Request struct {
-	Scope   string  `json:"scope"`
-	Target  string  `json:"target"`
-	Ports   []int   `json:"ports"`
-	Timeout float64 `json:"timeout"`
+	TemplateIDs []string `json:"templateIds,omitempty"`
+	Scheme      string   `json:"scheme,omitempty"`
+	Scope       string   `json:"scope"`
+	Target      string   `json:"target"`
+	Ports       []int    `json:"ports"`
+	Timeout     float64  `json:"timeout"`
 }
 
 func (r Request) Validate() error {

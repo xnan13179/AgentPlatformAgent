@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import platform
@@ -28,7 +29,9 @@ def collect_licenses(source, destination, env):
                 if item.is_file():
                     target = destination / module['Path'].replace('/', '_') / item.name
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(item, target)
+                    if target.exists():
+                        target.chmod(target.stat().st_mode | stat.S_IWRITE)
+                    shutil.copyfile(item, target)
                     licenses.append(str(target.relative_to(destination)))
         modules.append({'module': module['Path'], 'version': module['Version'], 'licenses': licenses})
     destination.mkdir(parents=True, exist_ok=True)

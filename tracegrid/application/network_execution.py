@@ -4,6 +4,8 @@ import ipaddress
 
 
 def execute_unit(tools, tool, request, unit):
+    if tool in ('nuclei_checks', 'device_identity'):
+        request = {**request, 'templateIds': unit.get('templateIds', []), 'scheme': unit.get('scheme')}
     def collect(target):
         try:
             return tools.execute(tool, request, target, unit['ports'])

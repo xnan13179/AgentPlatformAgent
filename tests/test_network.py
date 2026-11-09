@@ -161,7 +161,7 @@ class NetworkTests(unittest.TestCase):
             connection.return_value.request.assert_called_once()
             self.assertEqual(connection.return_value.request.call_args.args[:2], ('HEAD', '/'))
             self.assertEqual(record['headers'], {'server': 'fixture'})
-            self.assertEqual(review_service('http_headers', record, 'E1')['status'], 'review')
+            self.assertEqual(review_service('http_headers', record, 'E1')['status'], 'unknown')
     def test_model_planner_contract_rejects_text_instead_of_a_plan(self):
         class Model:
             def respond(self, inputs, tools):

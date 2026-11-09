@@ -16,7 +16,7 @@ def assess(node, evidence, mode="tcp"):
             continue
         title, recommendation = PORT_RULES[port]
         findings.append({"id": f"exposure-{node['id']}-{port}", "title": title,
-                         "severity": "medium", "category": "网络暴露面",
+                         "severity": "medium", "kind": "exposure", "category": "端口暴露",
                          "description": f"观察到 TCP/{port} 连接成功；未识别服务版本、认证配置或验证漏洞。",
                          "recommendation": recommendation, "evidence": evidence,
                          "status": "待复核", "verified": False})

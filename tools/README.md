@@ -7,7 +7,7 @@ tools/
   manifest.json           上游工具版本、源码位置、Nmap 校验和
   sdk/common/             JSON 请求约束；二次检查网段与端口
   sdk/naabu/              调用 Naabu Go 库；固定 TCP Connect、30 次/秒
-  sdk/nuclei/             调用 Nuclei Go 库；嵌入项目 HEAD 配置规则
+  sdk/nuclei/             调用 Nuclei Go 库；嵌入项目 HEAD 规则与固定路径的问题检测模板
   bin/                    迁移包中的当前平台工具（Git 忽略）
   share/                  指纹数据、依赖与许可证（Git 忽略）
 .local/
@@ -57,7 +57,7 @@ Windows 与 Linux 产物分别构建；交叉编译并不证明已在目标 Linu
 ## 上游资料与分发
 
 - [Naabu 源码与库](https://github.com/projectdiscovery/naabu)：MIT；资源/端口发现，本项目选 TCP Connect。
-- [Nuclei SDK](https://github.com/projectdiscovery/nuclei/tree/dev/lib)：MIT；本项目只执行嵌入的 HEAD 规则，未接全量 CVE 模板，不等同全面漏洞扫描。
+- [Nuclei SDK](https://github.com/projectdiscovery/nuclei/tree/dev/lib)：MIT；本项目执行明确选定的内嵌规则（HEAD、Git 元数据、目录索引、Spring 环境信息、PHP 诊断页），未接全量 CVE 模板；模板目录与版本清单在 `sdk/nuclei/templates/`。
 - [Nmap 构建说明](https://nmap.org/book/inst-windows.html)：Nmap Public Source License，指纹数据库也是运行依赖。向项目外分发前按上游条款处理。
 - [ZMap](https://github.com/zmap/zmap)：Apache-2.0；限速 SYN 资产发现，需要 Linux 原始报文权限。
 - [Lynis](https://github.com/CISOfy/lynis)：GPL-3.0；只审计运行 Agent 的 Linux 主机，不能代替远端主机凭证体检。

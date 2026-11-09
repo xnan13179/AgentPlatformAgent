@@ -88,6 +88,9 @@ def evidence_view(method, record, focus=None):
     if record.get('banner'):
         fact('协议声明', record['banner'])
         limits.append('Banner 为对端声明，未据此检查账号、配置或漏洞。')
+    if record.get('identity'):
+        for key, label in [('title', '页面标题'), ('server', 'Web 产品声明'), ('poweredBy', '技术栈声明'), ('printer-make-and-model', '打印设备型号'), ('printer-name', '打印服务名')]:
+            fact(label, record['identity'].get(key))
     if 'matches' in record:
         fact('配置规则命中', len(record['matches']))
         observations.extend(str(item.get('title', '配置规则匹配')) for item in record['matches'][:8])

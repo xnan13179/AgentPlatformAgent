@@ -124,7 +124,8 @@ sudo systemctl restart tracegrid-collector
 | 扩展发现 | 项目 Naabu SDK、具备权限时的 Nmap 原始报文发现、Linux ZMap |
 | 补充复核 | AI 可选择 response_verify，对未响应地址独立执行较长等待的 TCP/ICMP/UDP，最多一次，不扩大网段或端口 |
 | 服务识别 | Nmap 轻量指纹、SSH Banner |
-| 服务体检 | HTTP HEAD 响应头、TLS 证书信任/IP 匹配/时效、项目 Nuclei HEAD 配置规则 |
+| 设备画像 | Nmap 产品/版本/设备声明、SMB 系统与计算机名、HTTP 标题/产品头、IPP 打印机型号；保留识别依据与推测状态 |
+| 服务体检 | HTTP 页面防护、TLS 信任/IP 匹配/时效、SSH/SMB/TLS/RDP 协议配置、Redis 信息访问、Nuclei 指定资产问题规则 |
 | 深入服务检查 | Nmap 固定 NSE：SMB 协议/签名、SSH 算法/公钥、TLS 套件、MySQL/Redis 信息、RDP 加密协商、MS17-010 检测 |
 | 风险分析 | 确定性暴露面规则、服务检查汇总、带证据引用的 AI 解读 |
 | 本机配置体检 | Windows/Linux 独立 Skill，覆盖适用的防火墙、远程访问、账号、权限与补丁读数；Linux 可选 Lynis |
@@ -158,9 +159,29 @@ ARP、Nmap、ICMP、TCP、UDP 等发现方式独立执行，不先用 Ping 结�
 .venv\Scripts\python.exe scripts\package_agent.py --target linux/amd64
 ```
 
-Linux 下使用 `.venv/bin/python`。Nmap、ZMap 和 Lynis 的源码构建、Windows MSVC 依赖、运行权限与上游许可证见 [工具子系统](tools/README.md)。Nuclei 当前只执行嵌入的 HEAD 配置规则，未启用全量 CVE 模板。
+Linux 下使用 `.venv/bin/python`。Nmap、ZMap 和 Lynis 的源码构建、Windows MSVC 依赖、运行权限与上游许可证见 [工具子系统](tools/README.md)。Nuclei SDK v2 内嵌项目维护的专项规则，由 AI 为已观测端点选择明确模板 ID；不会自动下载或执行全量 CVE 模板。
 
 迁移输出为 `bundle/tracegrid-<平台>-<架构>/`，Linux 另有保留执行权限的压缩包。迁移包包含代码、Skill 和对应平台工具，不复制 API Key、通信令牌、任务证据、源码缓存或虚拟环境。目标机重新初始化配置；跨平台编译不代表已经完成目标环境验收。
+
+
+## 本轮资产问题体检
+
+“问题”不限于 CVE：包括旧协议、弱算法、签名未强制、证书异常、信息暴露和访问控制问题。报告给出实际观测、可能影响、处理建议、端口与证据。保留端口暴露的分析、建议和待复核等级，与专项问题分别展示；端口复核项进入风险统计，但不能当作已确认漏洞。未检查、工具失败、未命中不会被写成资产安全。
+
+- 复用 Nmap 的 SMB/SSH/TLS/数据库/RDP 专项脚本，将实际输出分解为独立问题，保留高、中、低严重程度；MS17-010 检测保留脚本返回的 CVE，不根据端口猜 CVE。
+- 新增 `device_identity`（HTTP/IPP）和 `nmap_smb_identity`。设备类型、产品版本、型号和服务角色分开保存；Desktop 等名称归类为主机；类型冲突或依据不足默认显示电脑主机，原始可信状态保留。IPP 虚拟打印服务不直接认作实体打印机。
+- 新增 `nuclei_checks`：本项目四个小规则分别检测 Git 元数据、目录索引、Spring Actuator 环境信息、PHP 诊断页。每项只请求目录中声明的固定路径，不读取 Git 对象、不提交打印任务，不保存响应正文或环境变量值。
+- 中心在观察服务后选择具体 `target / port / templateIds`；Agent 校验这些端点确实已发现且适用。规则目录为 `tools/sdk/nuclei/templates/catalog.json`，源码随项目和部署包迁移，SDK 构建时嵌入。
+
+本轮不安装 Greenbone/OpenVAS，不需要 Docker，也没有新增服务或 MCP。尚未实现 SNMP 凭证查询、全量 CVE 库、任意 Web 路径遍历和远程 SSH/WinRM 主机审计。网络检查无法替代目标主机的补丁、账号和完整配置采集。
+
+已有部署升级时，更新三个项目，重新构建 Nuclei SDK：
+
+```powershell
+.venv/Scripts/python.exe scripts/build_tools.py --tools nuclei
+```
+
+Linux 使用 `.venv/bin/python`。旧 SDK 不支持新模板参数；若本地有 Nuclei CLI，则适配器可使用相同项目规则执行，否则明确跳过并提示重建。更新后重启自己运行的中心和 Agent，客户端重新构建；历史证据不会被重新解释成新检查结果。
 
 ## 项目结构
 

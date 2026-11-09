@@ -2,6 +2,8 @@
 from ..domain.network.plan import validate_plan, SPECS
 from ..domain.network.review import review_service, service_assessment
 from ..domain.assessment import assess
+from ..domain.network.selections import select_units
+from ..domain.network.issues import severity_of
 from ..domain.evidence_view import evidence_view
 from ..tools.network.registry import NetworkTools
 from .operations import evidence, operation
@@ -102,9 +104,18 @@ class NetworkWorkflow:
                              asset.get('openPorts') or tool == 'exposure_review' and asset.get('observationState') != 'candidate']
                 else:
                     known = {'http_headers': {80, 443, 8000, 8080, 8081, 8443, 8888}, 'tls_certificate': {443, 465, 636, 853, 993, 995, 8443}, 'ssh_banner': {22}, 'nuclei_baseline': {80, 443, 8000, 8080, 8081, 8443, 8888}}
+                    known['device_identity'] = {80, 443, 631, 8000, 8080, 8081, 8443, 8888}
+                    known['nuclei_checks'] = known['http_headers']
                     known.update({name: profile[0] for name, profile in PROFILES.items()})
-                    protocol = {'http_headers': 'http', 'tls_certificate': 'ssl', 'ssh_banner': 'ssh', 'nuclei_baseline': 'http'}.get(tool)
+                    protocol = {'http_headers': 'http', 'tls_certificate': 'ssl', 'ssh_banner': 'ssh', 'nuclei_baseline': 'http', 'nuclei_checks': 'http', 'device_identity': 'http'}.get(tool)
                     units = [{'target': asset['ip'], 'ports': [port]} for asset in assets for port in asset.get('openPorts', []) if port in known[tool] or protocol and any(service.startswith(f'TCP/{port} · ') and protocol in service.lower() for service in asset.get('services', []))]
+                if SPECS[tool][0] in ('服务识别', '服务体检'):
+                    units = select_units(units, step.get('targets', []), tool)
+                    for unit in units:
+                        asset = next(a for a in assets if a['ip'] == unit['target'])
+                        port = unit['ports'][0] if unit['ports'] else 0
+                        secure = port in (443, 8443) or any(s.startswith(f'TCP/{port} · ') and ('ssl' in s.lower() or 'https' in s.lower()) for s in asset.get('services', []))
+                        unit['scheme'] = 'https' if secure else 'http'
                 if tool == 'dns_cache' and not request.get('reverseDns', True):
                     units = []
                 capability = readiness.get(tool)
@@ -116,7 +127,7 @@ class NetworkWorkflow:
                     value['stepResults'][step['id']] = {'status': 'running', 'units': units, 'cursor': 0, 'failures': 0}
                     value['phase'] = 'collecting'
                     value['progress'] = {'tool': tool, 'label': SPECS[tool][1], 'completed': 0, 'total': len(units), 'scope': request['scope']}
-                    operation(value, '开始 · ' + SPECS[tool][1], step['reason'], stage='health' if tool in ('exposure_review', 'http_headers', 'tls_certificate') else 'topology')
+                    operation(value, '开始 · ' + SPECS[tool][1], step['reason'], stage='health' if SPECS[tool][0] in ('服务体检', '风险分析') else 'topology')
                     # An empty service list is a skipped check, never a running 0/0 batch.
                     if not units:
                         finish_step(value, step, units)
@@ -143,11 +154,11 @@ class NetworkWorkflow:
                     tool = step['tool']
                     ref = evidence(value, tool, result)
                     operation(value, SPECS[tool][1] + (' · ' + unit['target'] if unit['target'] else ''),
-                              evidence_view(tool, result)['summary'], 'health' if tool in ('exposure_review', 'http_headers', 'tls_certificate') else 'topology', evidence=ref)
+                              evidence_view(tool, result)['summary'], 'health' if SPECS[tool][0] in ('服务体检', '风险分析') else 'topology', evidence=ref)
                     observe_hosts(value, tool, result, ref)
                     if tool == 'response_verify':
                         record_verification(value, result, ref, unit.get('targets', []))
-                    if (tool in ('http_headers', 'tls_certificate', 'ssh_banner', 'nuclei_baseline') or tool in PROFILES) and unit['target'] and unit['ports']:
+                    if (tool in ('http_headers', 'tls_certificate', 'ssh_banner', 'nuclei_baseline', 'nuclei_checks') or tool in PROFILES and tool != 'nmap_smb_identity') and unit['target'] and unit['ports']:
                         normalized = {**result, 'target': unit['target'], 'port': unit['ports'][0]}
                         value.setdefault('serviceChecks', {}).setdefault(unit['target'], []).append(review_service(tool, normalized, ref))
                     if tool == 'exposure_review':
@@ -157,7 +168,8 @@ class NetworkWorkflow:
                         if checks:
                             baseline = service_assessment(asset, checks)
                             assessment.update(coverage=baseline['coverage'], checks=checks, summary=baseline['summary'],
-                                              findings=assessment['findings'] + baseline['findings'], severity='medium' if assessment['findings'] or baseline['findings'] else 'unknown')
+                                              findings=assessment['findings'] + baseline['findings'], severity=severity_of(assessment['findings'] + baseline['findings']))
+                        assessment['identity'] = asset.get('identity')
                         operation(value, '网络体检汇总 · ' + asset['ip'], assessment['summary'], 'health', assessment=assessment, evidence=ref,
                                   change={'patch': {'id': asset['id'], 'risk': bool(assessment['findings'])}})
                     progress = value['stepResults'][step['id']]

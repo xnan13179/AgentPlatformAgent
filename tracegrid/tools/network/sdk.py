@@ -5,11 +5,13 @@ import os
 from ..binaries import ROOT, executable
 
 
-def sdk_execute(name, scope, ports, timeout, target=None):
+def sdk_execute(name, scope, ports, timeout, target=None, template_ids=None, scheme=None):
     binary = executable('tracegrid-' + name + '-sdk')
     if not binary:
         return None
     payload = {'scope': scope, 'ports': ports, 'timeout': timeout, 'target': target or ''}
+    if template_ids is not None:
+        payload.update(templateIds=template_ids, scheme=scheme or ('https' if ports[0] in (443, 8443) else 'http'))
     env = dict(os.environ)
     if name == 'nuclei':
         config = ROOT / '.local/tools/runtime/nuclei'

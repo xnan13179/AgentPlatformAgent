@@ -54,6 +54,9 @@ def parse_xml(data, scope, ports, partial=False):
                 'service': service.get('name', '') if service is not None else '',
                 'product': service.get('product', '') if service is not None else '',
                 'version': service.get('version', '') if service is not None else '',
+                'deviceType': service.get('devicetype', '') if service is not None else '',
+                'osType': service.get('ostype', '') if service is not None else '',
+                'cpe': [c.text for c in service.findall('cpe') if c.text] if service is not None else [],
                 'method': service.get('method', '') if service is not None else ''})
         status = host.find('status')
         if status is not None and status.get('state') == 'up':
