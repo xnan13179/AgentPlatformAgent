@@ -9,11 +9,12 @@ COMMANDS = {
 }
 
 
-def windows_health():
+def windows_health(checks=None):
+    commands = {key: value for key, value in COMMANDS.items() if checks is None or key in checks}
     if platform.system() != 'Windows':
-        return [{'check': check, 'available': False, 'reason': '当前平台不是 Windows'} for check in COMMANDS]
+        return [{'check': check, 'available': False, 'reason': '当前平台不是 Windows'} for check in commands]
     results = []
-    for check, command in COMMANDS.items():
+    for check, command in commands.items():
         try:
             result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
                                     capture_output=True, text=True, timeout=20, creationflags=0x08000000)

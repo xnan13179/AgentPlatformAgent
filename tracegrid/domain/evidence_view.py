@@ -9,6 +9,10 @@ PORT_STATES = {'open': '可连接', 'closed': '连接被拒绝', 'timeout': '未
 
 
 def evidence_view(method, record, focus=None):
+    if method == 'response_verify' and focus and record.get('profile') == 'response_verify-batch':
+        target_record = next((item for item in record.get('records', []) if item.get('target') == focus), None)
+        if target_record:
+            return evidence_view(method, target_record, focus)
     status = record.get('status') or ('completed' if record.get('available', True) else 'unknown')
     if record.get('available') is False and status == 'completed':
         status = 'unknown'
@@ -58,6 +62,12 @@ def evidence_view(method, record, focus=None):
             limits.append('协议响应只表示本次探测可达，不代表物理直连、完整资产清单或安全结论。')
         if not hosts:
             limits.append('本次未记录到资源；不能据此认定网段内没有其他设备。')
+    if record.get('profile') == 'response-verification':
+        state = record.get('verificationState')
+        labels = {'responded': '收到实际协议响应', 'no_response': '已完成复核，本次未收到响应',
+                  'limited': '复核受限，未能完整检查'}
+        fact('资源线索复核结果', labels.get(state, '结果未记录'))
+        limits.append('复核无响应不能证明设备离线或不存在；受限结果不能计为已复核。')
     if 'ports' in record:
         observations.extend(port_description(port) for port in record['ports'][:32] if isinstance(port, dict))
         limits.append('端口可连接或被拒绝不证明服务身份、漏洞或入侵；超时不等于设备不存在。')
@@ -101,6 +111,10 @@ def evidence_view(method, record, focus=None):
     if method == 'exposure_review':
         fact('参考探测记录', len(record.get('inputEvidence', [])))
         limits.append('依据已有响应和服务记录复核暴露面，未执行远程主机配置审计或漏洞验证。')
+    if record.get('selectedScripts'):
+        fact('选择的检测脚本', '、'.join(record['selectedScripts']))
+        observations.extend(item['id'] + '：' + item.get('output', '')[:1200] for item in record.get('scripts', []))
+        limits.append('脚本命中是需复核的检测结果；未返回项目不算通过，未执行漏洞利用。')
     summary = record.get('reason') or ('已保存实际探测结果。' if facts or observations else '本操作没有返回可解释的检测字段。')
     return {'status': STATES.get(status, '已记录'), 'summary': summary,
             'facts': facts, 'observations': observations, 'limitations': list(dict.fromkeys(limits))}

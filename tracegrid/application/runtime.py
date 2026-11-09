@@ -8,9 +8,11 @@ from ..tools.tcp import check_target
 from ..tools.host_health import host_health
 from ..domain.health import judge, health_assessment
 from .network_workflow import NetworkWorkflow
+from .host_workflow import HostWorkflow
 from .failures import failure_details
 from .operations import evidence, node, now, operation
 from .chat_actions import ChatActions
+from .network_projection import inventory as observed_inventory
 
 TERMINAL = {"completed", "partial", "cancelled", "failed"}
 
@@ -21,6 +23,7 @@ class Runtime:
         self.inventory, self.tcp = inventory, tcp
         self.health = health
         self.network = NetworkWorkflow(store, assistant, self._active, network_tools)
+        self.host = HostWorkflow(store, assistant, self._active)
         self.lock = threading.RLock()
         self.workers = {}
         self.chat_lock = threading.Lock()
@@ -35,6 +38,9 @@ class Runtime:
                    "request": request, "operations": [], "evidence": [], "processed": 0,
                    "total": 0 if request["mode"] == "chat" else 1 if request["mode"] == "local" else len(targets(request["scope"])),
                    "analysisDone": False, "summary": "", "error": ""}
+            if request['mode'] in ('network', 'local'):
+                run['requireModelDecision'] = True
+                run['agentLoop'] = request['mode'] == 'local'
             result, created = self.store.create(run)
             if created:
                 self._launch(result["id"])
@@ -86,6 +92,9 @@ class Runtime:
                 return
             if request["mode"] == "network":
                 if not self.network.execute(run_id):
+                    return
+            elif request['mode'] == 'local' and run.get('agentLoop'):
+                if not self.host.execute(run_id):
                     return
             elif request["mode"] == "local":
                 if not run["processed"] and self._active(run_id):
@@ -151,12 +160,20 @@ class Runtime:
             if not self._active(run_id):
                 return
             run = self.store.get(run_id)
-            count = sum(bool(op["change"].get("node")) and op["change"]["node"]["id"] != "agent-observer" for op in run["operations"])
-            summary = f"完成 {run['processed']}/{run['total']} 项操作，登记 {count} 个有观测依据的资产。检查覆盖情况已记录；未执行漏洞验证。"
+            assets = [asset for asset in observed_inventory(run).values() if asset.get('type') != '采集器' and asset.get('ip') != 'Agent']
+            responded = sum(asset.get('observationState') == 'responded' for asset in assets)
+            candidates = sum(asset.get('observationState') == 'candidate' for asset in assets)
+            observed = len(assets) - responded - candidates
+            summary = f"完成 {run['processed']}/{run['total']} 项操作，记录 {responded} 个响应资源、{candidates} 个未证实在线的地址记录、{observed} 个其他观测资源。检查覆盖情况已记录；未执行漏洞利用。"
+            if candidates:
+                clues = [asset for asset in assets if asset.get('observationState') == 'candidate']
+                no_response = sum(asset.get('verification', {}).get('state') == 'no_response' for asset in clues)
+                limited = sum(asset.get('verification', {}).get('state') == 'limited' for asset in clues)
+                summary += f"地址复核：{no_response} 个已探测未响应、{limited} 个探测受限、{candidates - no_response - limited} 个缺少探测记录。缓存和名称记录不能证明设备本次在线；未响应也不能判定设备离线或不存在。"
             skipped = sum(state.get('status') == 'skipped' for state in run.get('stepResults', {}).values())
             if skipped:
                 summary += f"其中 {skipped} 项因无适用目标或工具不支持而跳过，未计为检查通过。"
-            partial = any(state.get("status") == "partial" or state.get('status') == 'skipped' and state.get('units') for state in run.get("stepResults", {}).values()) or any(any(item["status"] in ("timeout", "error") for item in event["record"].get("ports", []))
+            partial = run.get('verificationIncomplete', False) or any(state.get("status") == "partial" or state.get('status') == 'skipped' and state.get('units') for state in run.get("stepResults", {}).values()) or any(any(item["status"] in ("timeout", "error") for item in event["record"].get("ports", []))
                           or event["record"].get("notes") for event in run["evidence"])
             if request["analyze"] and not run.get("aiSummary"):
                 try:

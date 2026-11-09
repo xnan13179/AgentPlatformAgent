@@ -119,6 +119,8 @@ class BatchTests(unittest.TestCase):
                 if tool == 'icmp_echo': return {'available': True, 'target': target, 'reply': target == '10.0.1.77'}
                 return {'available': True, 'target': target, 'ports': [{'port': 80, 'status': 'closed' if target in ('10.0.0.2', '10.0.1.77') else 'timeout'}]}
         class Assistant:
+            def decide(self, run, candidates, *_):
+                return {'stepId': candidates[0]['id'], 'reason': 'synthetic ready action'}
             def plan(self, *_):
                 return validate_plan({'summary': 'fixture plan', 'steps': [
                     {'id': 's1', 'tool': 'tcp_connect', 'dependsOn': [], 'reason': 'fixture'},

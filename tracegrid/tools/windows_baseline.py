@@ -31,6 +31,6 @@ def collect_one(item):
         return {'check': check, 'available': False, 'reason': '命令或策略不可用、权限不足、超时或没有有效记录'}
 
 
-def windows_baseline():
+def windows_baseline(checks=None):
     with ThreadPoolExecutor(max_workers=3) as pool:
-        return list(pool.map(collect_one, COMMANDS.items()))
+        return list(pool.map(collect_one, [(key, value) for key, value in COMMANDS.items() if checks is None or key in checks]))

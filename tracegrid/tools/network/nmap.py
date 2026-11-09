@@ -81,7 +81,7 @@ def nmap_scan(scope, ports, discovery=False, timeout=.8):
         # A fixed 30 s host budget discards hosts before all approved ports have been tried.
         address_count = ipaddress.ip_network(scope).num_addresses
         host_budget = max(45, math.ceil(address_count * len(ports) / 128 * 2) + 10) if discovery else 45
-        args = [executable, '-n', '--unprivileged', '--max-retries', '0' if discovery else '1', '--host-timeout', str(host_budget) + 's',
+        args = [executable, '-n', '--unprivileged', '--max-retries', '1', '--host-timeout', str(host_budget) + 's',
                 '--max-rate', '128', '--min-parallelism', '128' if discovery else '32', '--max-parallelism', '128',
                 '--min-hostgroup', str(min(128, ipaddress.ip_network(scope).num_addresses)), '--max-hostgroup', '128',
                 '--initial-rtt-timeout', str(max(300, int(timeout * 1000))) + 'ms',

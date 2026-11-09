@@ -34,14 +34,15 @@ def execute_unit(tools, tool, request, unit):
             records = list(pool.map(collect, unit['targets']))
         hosts = []
         for record in records:
-            if tool in ('arp_probe', 'udp_discovery', 'dns_ptr'):
+            if tool in ('arp_probe', 'udp_discovery', 'dns_ptr', 'response_verify'):
                 hosts.extend(record.get('hosts', []))
                 continue
             observed = record.get('reply') if tool == 'icmp_echo' else any(port.get('status') in ('open', 'closed') for port in record.get('ports', []))
             if observed:
                 hosts.append({'ip': record['target'], 'services': record.get('ports', []), 'method': tool})
         return {'available': all(item.get('available') for item in records),
-                'status': 'skipped' if records and all(item.get('status') == 'skipped' for item in records) else 'completed',
+                'status': 'skipped' if records and all(item.get('status') == 'skipped' for item in records)
+                          else 'partial' if tool == 'response_verify' and any(has_gaps(item) for item in records) else 'completed',
                 'profile': tool + '-batch', 'records': records, 'hosts': hosts,
                 'attempted': len(records), 'responded': len(hosts),
                 'unanswered': len(records) - len(hosts),
@@ -62,6 +63,8 @@ def execute_unit(tools, tool, request, unit):
 
 
 def has_gaps(result):
+    if result.get('profile') == 'response-verification':
+        return result.get('verificationState') == 'limited' or result.get('status') != 'completed'
     if not result.get('available') or result.get('status') in ('unknown', 'partial'):
         return True
     if any(isinstance(port, dict) and port.get('status') in ('timeout', 'error') for port in result.get('ports', [])):

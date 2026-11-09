@@ -8,9 +8,17 @@ from tracegrid.application.runtime import Runtime
 from tracegrid.domain.scope import validate_request
 from tracegrid.storage.runs import RunStore
 from tracegrid.model.assistant import EvidenceAssistant
+from types import SimpleNamespace
+from tracegrid.domain.host_plan import validate_host_plan
 
 
 class FakeAssistant:
+    def plan(self, request, capabilities):
+        return validate_host_plan({'summary': 'synthetic audit', 'steps': [
+            {'id': 'host' + str(i), 'tool': tool, 'dependsOn': [], 'reason': 'synthetic model goal'}
+            for i, tool in enumerate(('local_inventory', 'firewall-profiles', 'defender-state', 'host_review'))]})
+    def decide(self, run, candidates, *_):
+        return {'stepId': candidates[0]['id'], 'reason': 'synthetic model selects one observation'}
     def answer(self, _run, _question, _history=None):
         return "仅依据已记录证据解释，未执行漏洞验证。"
 
@@ -24,6 +32,8 @@ class RuntimeTests(unittest.TestCase):
         self.runtime = Runtime(self.store, FakeAssistant(), inventory=lambda _: self.record, health=lambda *_: [
             {'check': 'firewall-profiles', 'available': True, 'raw': [{'Name': 'Public', 'Enabled': 'True'}]},
             {'check': 'defender-state', 'available': False, 'reason': 'fixture unavailable'}])
+        self.runtime.host.tools = SimpleNamespace(capabilities=lambda: [], execute=lambda tool, request:
+            self.runtime.inventory(request['scope']) if tool == 'local_inventory' else next(record for record in self.runtime.health() if record['check'] == tool))
 
     def request(self, **kwargs):
         return {"requestId": "fixture-1", "scope": "127.0.0.1", "mode": "local", **kwargs}
@@ -32,6 +42,10 @@ class RuntimeTests(unittest.TestCase):
         for _ in range(200):
             run = self.store.get(run_id)
             if run["status"] in ("completed", "partial", "failed", "cancelled"):
+                worker = self.runtime.workers.get(run_id)
+                if worker:
+                    worker.join(2)
+                    self.assertFalse(worker.is_alive(), 'wait for the worker before removing its temporary evidence directory')
                 return run
             time.sleep(.01)
         self.fail("task did not finish")
@@ -45,7 +59,7 @@ class RuntimeTests(unittest.TestCase):
     def test_local_collection_has_no_fabricated_edges_or_vulnerabilities(self):
         run = self.finished(self.runtime.create(self.request(analyze=True))["id"])
         self.assertEqual(run["status"], "completed")
-        self.assertEqual(len(run["evidence"]), 3)
+        self.assertEqual(len(run["evidence"]), 4)
         self.assertFalse(any(op["change"].get("link") for op in run["operations"]))
         self.assertFalse(any(op.get("investigation") or op.get("deployment") for op in run["operations"]))
         self.assertIn("AI 分析", run["summary"])

@@ -1,8 +1,8 @@
 # 体检与风险分析实现
 
-执行链：任务范围验证 → 原始资产采集 → 按平台选择 Skill → 白名单工具执行 → 原始证据入库 → 确定性检查判定 → AI 调用证据工具解读 → 客户端拓扑、时间轴、检查项和报告。
+执行链：AI 拆解需求 → 根据实际平台/能力规划原子检查 → AI 选择下一项 → 独立工具执行 → 原始证据入库 → 规则判定和 AI 下一步决策 → AI 证据解读 → 客户端拓扑、时间轴、检查项和报告。主机模式不再一次性执行所有检查，`tools/host_actions.py` 一次只运行模型选中的控制项。
 
-第一版采用小型显式 SkillRegistry，无需 LangChain/LangGraph 等依赖。模型使用 Responses function calling；工具和判定独立于模型，可替换成其他编排框架。SKILL.md/skill.json 描述流程和能力，执行权限由 Python 白名单授予，提示词不能添加任意 Shell 命令。Windows 约 19 个、Linux 约 24 个检查项取决于 OS、工具和权限；未读到的项目一律保留 unknown。
+采用显式工具注册与模型 function calling，无需额外编排框架。工具、规则判定和模型通信分别维护。Skill 描述平台能力；模型从实际上报的 hostTools 中选择，Python 执行器验证名称并执行固定操作。检查数量取决于 OS、模型选项、工具和权限；未读到的项目保留 unknown，未选择项目不计为通过。模型失败会暂停，中心恢复后继续。
 
 ## 已实现的检查
 
@@ -19,7 +19,7 @@
 - [Microsoft Get-NetFirewallProfile](https://learn.microsoft.com/en-us/powershell/module/netsecurity/get-netfirewallprofile)：原生防火墙配置读取，已接入。
 - [Microsoft Get-MpComputerStatus](https://learn.microsoft.com/en-us/powershell/module/defender/get-mpcomputerstatus)：Defender 观测，已接入。
 - [Lynis](https://cisofy.com/lynis/)：Linux/macOS/Unix 系统审计；已实现可选外部适配器，没有复制 GPL 实现，也没有在 Windows 上假装运行。
-- [Nmap 服务版本探测](https://nmap.org/book/man-version-detection.html)：下一步可补服务指纹；本版不捆绑/自动安装 Nmap，现有 TCP 检查不冒充版本探测。
+- [Nmap 服务版本探测](https://nmap.org/book/man-version-detection.html)：已接入已观测开放端口的轻量服务识别，以及固定 NSE 协议、配置和 MS17-010 检测；Nmap 可从锁定源码构建到项目中，缺失时跳过。详细脚本与覆盖边界见 [深入体检](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/deep-inspection.md)。
 - [Cloudflare security-audit-skill](https://github.com/cloudflare/security-audit-skill)：代码审计工作流，适合审查工程，不直接当成主机体检执行器。
 - [OpenSCAP](https://www.open-scap.org/) 与 [SCAP Security Guide](https://github.com/ComplianceAsCode/content)：后续 Linux CIS/STIG 基线扩展候选，依赖发行版、策略版本和 root 读取权限；本版未宣称实现完整标准。
 

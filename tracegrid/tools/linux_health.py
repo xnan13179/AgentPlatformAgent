@@ -5,10 +5,12 @@ import shutil
 import subprocess
 
 
-def linux_health():
+def linux_health(checks=None):
     records = []
     sshd = shutil.which('sshd') or next((path for path in ('/usr/sbin/sshd', '/sbin/sshd') if os.path.isfile(path)), None)
     try:
+        if checks is not None and 'linux-ssh' not in checks:
+            raise OSError()
         if not sshd:
             raise OSError()
         result = subprocess.run([sshd, '-T'], capture_output=True, text=True, timeout=15)
@@ -21,6 +23,8 @@ def linux_health():
         records.append({'check': 'linux-ssh', 'available': False, 'reason': 'sshd 未安装、无读取权限或有效配置获取失败'})
     nft = shutil.which('nft')
     try:
+        if checks is not None and 'linux-firewall' not in checks:
+            raise OSError()
         if not nft:
             raise OSError()
         result = subprocess.run([nft, '--json', 'list', 'ruleset'], capture_output=True, text=True, timeout=15)
@@ -33,4 +37,4 @@ def linux_health():
         records.append({'check': 'linux-firewall', 'available': True, 'raw': raw})
     except (OSError, ValueError, subprocess.TimeoutExpired):
         records.append({'check': 'linux-firewall', 'available': False, 'reason': 'nftables 未安装、权限不足或规则集读取失败；未判断其他防火墙'})
-    return records
+    return [record for record in records if checks is None or record['check'] in checks]

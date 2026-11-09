@@ -93,9 +93,13 @@ class ChatExecutionTests(unittest.TestCase):
         self.assertEqual(child['status'], 'running')
         self.assertEqual(child['evidence'], [])
         # Execute the normal Runtime path with injected collectors, rather than simulating findings in chat.
+        from test_runtime import FakeAssistant
+        self.runtime.host.assistant = FakeAssistant()
+        self.runtime.host.tools = SimpleNamespace(capabilities=lambda: [], execute=lambda tool, request:
+            self.runtime.inventory(request['scope']) if tool == 'local_inventory' else {'check': tool, 'available': False, 'reason': 'fixture unavailable'})
         self.runtime._execute(child['id'])
         self.runtime.inventory.assert_called_once()
-        self.runtime.health.assert_called_once()
+        self.runtime.health.assert_not_called()  # The AI selected individual controls, never a blanket audit.
         saved = self.store.get(child['id'])
         self.assertEqual(saved['status'], 'completed')
         self.assertTrue(saved['evidence'])

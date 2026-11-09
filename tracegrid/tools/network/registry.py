@@ -10,6 +10,8 @@ from .dns_inventory import dns_cache, dns_ptr, resolvers
 from .host_probes import host_probes, available as host_probes_available
 from ..interfaces import local_interfaces
 from .nmap import nmap_scan
+from .nse import nse_audit, PROFILES
+from .verification import verify_response
 from .services import http_headers, tls_certificate, ssh_banner
 import ipaddress
 import platform
@@ -103,8 +105,12 @@ class NetworkTools:
             return host_probes(request['scope'], request['ports'], request.get('udpPorts', []), request['timeout'])
         if tool == 'tcp_connect':
             return {'available': True, 'status': 'completed', **check_target(target, request['ports'], request['timeout'])}
+        if tool == 'response_verify':
+            return verify_response(target, request)
         if tool == 'nmap_services':
             return nmap_scan(target + '/32', ports)
+        if tool in PROFILES:
+            return nse_audit(tool, target, ports[0])
         if tool in ('http_headers', 'tls_certificate', 'ssh_banner'):
             handler = {'http_headers': http_headers, 'tls_certificate': tls_certificate, 'ssh_banner': ssh_banner}[tool]
             if tool == 'http_headers':

@@ -16,6 +16,7 @@ from tracegrid.application.network_projection import inventory, observe_hosts
 from tracegrid.application.network_execution import execute_unit
 from tracegrid.application.runtime import Runtime
 from tracegrid.storage.runs import RunStore
+from test_network import Assistant
 from tracegrid.tools.network.arp import on_link, parse_reply as arp_reply, windows_resolve, arp_probe
 from tracegrid.tools.network.nmap import nmap_scan, parse_xml
 from tracegrid.tools.network.udp_discovery import query, dns_name, parse_reply
@@ -209,7 +210,7 @@ class MultiDiscoveryTests(unittest.TestCase):
                 if tool == 'arp_probe': raise AssertionError('Unavailable tool must not be executed')
                 return {'available': True, 'status': 'completed', 'target': target, 'ports': [], 'hosts': []}
         with tempfile.TemporaryDirectory() as folder:
-            store = RunStore(Path(folder)); runtime = Runtime(store, None, network_tools=Tools())
+            store = RunStore(Path(folder)); runtime = Runtime(store, Assistant(), network_tools=Tools())
             ident = runtime.create({**self.request('10.0.0.0/23'), 'approved': True})['id']
             for _ in range(500):
                 run = store.get(ident)
@@ -228,7 +229,7 @@ class MultiDiscoveryTests(unittest.TestCase):
                 hosts = [{'ip': host, 'services': []}] if host and (target == host or tool == 'nmap_discovery' and ipaddress.ip_address(host) in ipaddress.ip_network(request['scope'])) else []
                 return {'available': True, 'status': 'completed', 'target': target, 'hosts': hosts, 'reply': False, 'ports': []}
         with tempfile.TemporaryDirectory() as folder:
-            store = RunStore(Path(folder)); runtime = Runtime(store, None, network_tools=Tools())
+            store = RunStore(Path(folder)); runtime = Runtime(store, Assistant(), network_tools=Tools())
             ident = runtime.create({**self.request('10.0.0.0/23'), 'approved': True})['id']
             for _ in range(500):
                 run = store.get(ident)

@@ -34,11 +34,11 @@
 
 ## 计划与恢复
 
-新采集端通过 `agentLoopVersion=1` 声明决策闭环能力。网络任务的下一项选择由中心返回，采集端 `domain/network/actions.py` 重新检查依赖；发现阶段优先、风险复核最后。每种工具在计划中至多一项，步骤内部可按保存游标处理多批目标。中心不可达时保留当前结果并暂停，恢复后继续；旧中心/旧任务仍支持按已保存计划执行。短期状态、同地点历史摘要及扩展边界见 [智能体架构](../../AgentPlatformServer/docs/agent-architecture.md)。
+新采集端通过 `agentLoopVersion=2` 声明决策闭环能力，同时上报 hostTools。网络与主机任务的下一项选择由中心 AI 返回，采集端重新检查依赖。发现阶段优先、风险复核最后；发现结束以及每项服务结果回传后，模型调整尚未执行的检查。每种工具至多一次，步骤内部按保存游标处理多批目标。缺少模型或中心决策不可达时保留当前结果并暂停；旧任务保留兼容恢复，新任务没有固定计划回退。短期状态、同地点历史摘要及扩展边界见 [智能体架构](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/agent-architecture.md)。
 
-`domain/network/plan.py` 是工具语义和依赖约束；`model/planner.py` 只负责需求到计划。模型不能指定目标或额外端口。ARP、Nmap、ICMP、UDP 设备查询和 TCP 是独立发现路径，即使模型漏选也会补入计划，工具缺失则保留明确记录。服务识别与体检以 TCP 观测为前置，暴露面复核最后执行。Naabu、ZMap 按需补充；固定回退优先可用的 Nmap，不再因大网段跳过外部扫描器。
+`domain/network/plan.py` 是工具语义和依赖约束；中心模型负责目标到计划与后续重规划。模型不能指定额外目标或端口。ARP、Nmap、ICMP、UDP 设备查询和 TCP 是最低独立覆盖要求，校验器保留这些路径；这不是模型失败后的执行回退，没有有效 AI 决策不会执行它们。Naabu、ZMap 按需补充，大网段分批执行。模型可选择 response_verify 补充独立 TCP/ICMP/UDP 复核。
 
-`application/network_workflow.py` 保存计划来源、每步单元、游标、失败计数和原子输出。暂停/取消在当前单元返回后停止，返回的证据仍保存；恢复跳过已保存单元。模型规划无效时明确记录固定基线回退；可选工具缺失/权限不足/超时都有独立记录，不产生假的已执行结果。用户可从执行日志看到操作选择和理由，从分析页查看检查项，从对话询问实际证据。
+`application/network_workflow.py` 保存计划来源、每步单元、游标、失败计数和原子输出。暂停/取消在当前单元返回后停止，返回证据仍保存；恢复跳过已保存单元。模型规划或决策无效时暂停，不自动选取第一项工具；可选工具缺失/权限不足/超时有独立记录。Nmap 深入检查放在 `tools/network/nse.py`，只允许固定脚本，结果判定在 `domain/network/nse_review.py`，不会执行任意脚本或漏洞利用。
 
 SDK 与 CLI 调用放在 `tools/network/`；结果规则放在 `domain/network/`；图谱变更放在 `application/network_projection.py`。2D/3D 使用同一资产和边数据。节点 `observationState=candidate` 表示 DNS/缓存线索，`responded` 表示协议实际回复；后续弱线索不会降级已有回复。DNS 名称不能形成可达边，也不触发纯候选的体检结论；后续实际回复可升级该节点。Agent 到目标的可达边不能当作交换机、物理直连或完整网络路径。
 

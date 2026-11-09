@@ -20,6 +20,8 @@ class Assistant:
         return default_plan()
     def answer(self, *args):
         return '只依据采集证据分析。'
+    def decide(self, run, candidates, *_):
+        return {'stepId': candidates[0]['id'], 'reason': 'synthetic AI chooses the next ready tool'}
 
 
 class Tools:
@@ -82,12 +84,14 @@ class NetworkTests(unittest.TestCase):
         run = self.finished(self.runtime.create(self.request())['id'])
         self.assertFalse(any(op['change'].get('node') or op['change'].get('link') for op in run['operations']))
         self.assertTrue(any(s['status'] == 'skipped' for s in run['stepResults'].values()))
-    def test_invalid_model_plan_is_explicit_fallback_never_executed(self):
+    def test_invalid_model_plan_pauses_without_any_tool_or_fallback(self):
         self.runtime.assistant.plan = lambda *_: {'summary': 'unsafe', 'steps': [{'id': 'x', 'tool': 'shell', 'dependsOn': [], 'reason': 'x'}]}
-        run = self.finished(self.runtime.create(self.request())['id'])
-        self.assertEqual(run['plan']['source'], 'fallback')
-        self.assertTrue(run['plan']['fallbackReason'])
-        self.assertFalse(any(tool == 'shell' for tool, *_ in self.tools.calls))
+        ident = self.runtime.create(self.request())['id']
+        self.runtime.workers[ident].join(3)
+        run = self.store.get(ident)
+        self.assertEqual(run['status'], 'paused')
+        self.assertIn('AI', run['error'])
+        self.assertEqual(self.tools.calls, [])
     def test_network_requires_explicit_scope_and_rejects_model_target_parameters(self):
         for changes in ({'approved': False}, {'scope': '8.8.8.8'}, {'scope': '10.0.0.0/8'}):
             with self.assertRaises(ValueError): validate_request(self.request(**changes))
@@ -95,8 +99,10 @@ class NetworkTests(unittest.TestCase):
         plan['steps'][0]['target'] = '8.8.8.8'
         with self.assertRaises(ValueError): validate_plan(plan)
         plan = default_plan()
+        previous_id = plan['steps'][0]['id']
         plan['steps'][0]['id'] = 'step_1-discover'
-        plan['steps'][1]['dependsOn'] = ['step_1-discover']
+        for step in plan['steps']:
+            step['dependsOn'] = ['step_1-discover' if ident == previous_id else ident for ident in step['dependsOn']]
         self.assertEqual(validate_plan(plan)['steps'][0]['id'], 'step_1-discover')
     def test_cancellation_during_atom_retains_result_and_stops_following_atoms(self):
         entered, release = threading.Event(), threading.Event()

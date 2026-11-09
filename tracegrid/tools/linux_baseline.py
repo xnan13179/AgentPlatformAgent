@@ -17,15 +17,19 @@ FILES = {'linux-shadow-permissions': '/etc/shadow', 'linux-passwd-permissions': 
          'linux-sudoers-permissions': '/etc/sudoers', 'linux-sshd-permissions': '/etc/ssh/sshd_config'}
 
 
-def linux_baseline():
+def linux_baseline(checks=None):
     records = []
     for check, path in SYSCTLS.items():
+        if checks is not None and check not in checks:
+            continue
         try:
             value = int(Path(path).read_text().strip())
             records.append({'check': check, 'available': True, 'raw': {'path': path, 'value': value}})
         except (OSError, ValueError):
             records.append({'check': check, 'available': False, 'reason': '内核参数不存在或无法读取'})
     for check, path in FILES.items():
+        if checks is not None and check not in checks:
+            continue
         try:
             info = Path(path).stat()  # Metadata only: /etc/shadow contents are never read.
             records.append({'check': check, 'available': True, 'raw': {
@@ -33,6 +37,8 @@ def linux_baseline():
         except OSError:
             records.append({'check': check, 'available': False, 'reason': '文件不存在或无读取元数据权限'})
     try:
+        if checks is not None and 'linux-root-accounts' not in checks:
+            raise OSError()
         import pwd
         accounts = [user.pw_name for user in pwd.getpwall() if user.pw_uid == 0]
         records.append({'check': 'linux-root-accounts', 'available': True, 'raw': {'uidZeroAccounts': accounts}})
@@ -40,6 +46,8 @@ def linux_baseline():
         records.append({'check': 'linux-root-accounts', 'available': False, 'reason': '本机账号清单读取失败'})
     ss = shutil.which('ss')
     try:
+        if checks is not None and 'linux-listening-services' not in checks:
+            raise OSError()
         if not ss:
             raise OSError()
         result = subprocess.run([ss, '-H', '-lnt'], capture_output=True, text=True, timeout=10)
@@ -55,4 +63,4 @@ def linux_baseline():
         records.append({'check': 'linux-listening-services', 'available': True, 'raw': {'listeners': listeners[:256]}})
     except (OSError, ValueError, subprocess.TimeoutExpired):
         records.append({'check': 'linux-listening-services', 'available': False, 'reason': '无法读取 TCP 监听端口'})
-    return records
+    return [record for record in records if checks is None or record['check'] in checks]

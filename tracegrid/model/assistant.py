@@ -32,8 +32,15 @@ class EvidenceAssistant:
         self.model = model
 
     def plan(self, request, capabilities):
+        if request['mode'] == 'local':
+            from .host_planner import plan_host
+            return plan_host(self.model, request, capabilities)
         from .planner import plan_network
         return plan_network(self.model, request, capabilities)
+
+    def decide(self, run, candidates, capabilities, memory, skills):
+        from .decision import choose_next
+        return choose_next(self.model, run, candidates, capabilities, memory, skills)
 
     def chat(self, run, question, history, actions):
         route = classify(self.model, question, history)

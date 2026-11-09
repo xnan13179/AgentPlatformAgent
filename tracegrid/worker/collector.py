@@ -7,6 +7,8 @@ from pathlib import Path
 from ..application.operations import evidence, operation
 from ..domain.scope import validate_request
 from ..domain.network.plan import validate_plan
+from ..domain.host_plan import validate_host_plan
+from ..tools.host_actions import HostActions
 from ..domain.run_state import retryable
 from ..domain.network.scopes import interface_scopes, contains_scope
 from ..storage.runs import RunStore
@@ -27,8 +29,10 @@ class Collector:
         self.transport = transport or CenterTransport(settings)
         self.store = runtime.store if runtime else RunStore(settings.data_dir)
         self.runtime = runtime or executor_runtime(self.store, choose_step=self._choose_step)
-        self.describe = describe or (lambda: {'version': '0.3.0', 'agentLoopVersion': 1, 'network': local_interfaces(),
-                                              'networkTools': capabilities(), 'execution': execution_identity()})
+        if isinstance(self.runtime.assistant, CenterPlan) and self.runtime.assistant.chooser is None:
+            self.runtime.assistant.chooser = self._choose_step
+        self.describe = describe or (lambda: {'version': '0.4.0', 'agentLoopVersion': 2, 'network': local_interfaces(),
+                                              'networkTools': capabilities(), 'hostTools': HostActions().capabilities(), 'execution': execution_identity()})
         self.read_network = (lambda: describe().get('network', {})) if describe else local_interfaces
         self.pending = RunStore(Path(settings.data_dir).parent / (Path(settings.data_dir).name + '-dispatch'))
         self.describe_cache = None
@@ -55,9 +59,11 @@ class Collector:
                 raise ValueError('未注册的诊断命令')
         if normalized != request or request['analyze'] or request['requestId'] != assignment['id']:
             raise ValueError('任务参数必须规范化且禁止在采集端调用模型')
-        if mode == 'network':
+        if mode == 'network' or mode == 'local' and assignment.get('agentLoop'):
             plan = assignment.get('plan') or {}
-            validate_plan({key: plan[key] for key in ('summary', 'steps')})
+            (validate_host_plan if mode == 'local' else validate_plan)({key: plan[key] for key in ('summary', 'steps')})
+            if plan.get('source') != 'model':
+                raise ValueError('采集端只接受真实模型生成的计划；不会运行基线回退')
 
     def _accept(self, assignment):
         self._validate(assignment)
@@ -97,22 +103,37 @@ class Collector:
                 'leaseToken': delivery['assignment']['leaseToken'], 'snapshot': run}, timeout=110)
         except Exception:
             # Decision transport outage must not drop evidence or spin an unbounded relaunch loop.
-            self.store.update(ident, lambda value: value.update(status='paused', error='中心决策暂不可用；已有证据保留，连接恢复后继续。'))
+            self.store.update(ident, lambda value: value.update(status='paused', error='中心决策暂不可用；已有证据保留，连接恢复后继续。') if value['status'] == 'running' else None)
             return None
         if decision.get('deferred'):
-            self.store.update(ident, lambda value: value.update(status='paused'))
+            self.store.update(ident, lambda value: value.update(status='paused', error=decision.get('reason', ''),
+                                                               blockedBy=decision.get('blockedBy', '')) if value['status'] == 'running' else None)
             return None
         if decision.get('done'):
             raise ValueError('中心返回完成但本地仍有待执行操作；保留证据并停止')
         if self.store.get(ident)['status'] != 'running':
             return None
+        if decision.get('source') != 'model':
+            self.store.update(ident, lambda value: value.update(status='paused', error='中心未返回有效 AI 决策；未执行工具。'))
+            return None
+        if decision.get('plan'):
+            proposed = decision['plan']
+            validator = validate_host_plan if run['request']['mode'] == 'local' else validate_plan
+            validator({key: proposed[key] for key in ('summary', 'steps')})
+            for step in run['plan']['steps']:
+                if run.get('stepResults', {}).get(step['id'], {}).get('status') and step not in proposed['steps']:
+                    raise ValueError('新计划不可删除或更改已执行操作')
+            self.store.update(ident, lambda value: value.update(plan=proposed, total=len(proposed['steps'])))
         def save(value):
             decisions = value.setdefault('decisions', [])
             if not any(item.get('checkpoint') == decision['checkpoint'] for item in decisions):
                 decisions.append(decision)
                 name = next(step['tool'] for step in value['plan']['steps'] if step['id'] == decision['stepId'])
                 from ..domain.network.plan import SPECS
-                operation(value, ('智能体安排 · ' if decision['source'] == 'model' else '计划回退 · ') + SPECS[name][1], decision['reason'])
+                host_names = {item['id']: item['name'] for item in self.runtime.host.tools.capabilities()}
+                label = SPECS.get(name, ('主机体检', host_names.get(name, name)))[1]
+                item = operation(value, 'AI 决策 · ' + label, decision['reason'])
+                item['source'] = '控制中心 · AI 工具决策'
         self.store.update(ident, save)
         return decision['stepId']
 
@@ -144,7 +165,7 @@ class Collector:
             self.runtime.command(ident, 'resume')
         elif run['status'] not in ('completed', 'partial', 'cancelled', 'failed'):
             if desired == 'running' and run['status'] != 'running':
-                self.store.update(ident, lambda value: value.update(status='running'))
+                self.store.update(ident, lambda value: value.update(status='running', error='', blockedBy=''))
                 if run['request']['mode'] == 'diagnostic':
                     worker = threading.Thread(target=self._diagnose, args=(ident,), daemon=True)
                     self.runtime.workers[ident] = worker

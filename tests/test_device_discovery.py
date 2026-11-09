@@ -18,6 +18,7 @@ from tracegrid.application.network_execution import execute_unit
 from tracegrid.application.runtime import Runtime
 from tracegrid.domain.network.plan import default_plan
 from tracegrid.storage.runs import RunStore
+from test_network import Assistant
 
 
 class DeviceDiscoveryTests(unittest.TestCase):
@@ -173,7 +174,7 @@ class DeviceDiscoveryTests(unittest.TestCase):
                 if tool == 'dns_ptr' and target == '10.0.0.3': hosts = [{'ip': target, 'names': ['fixture.lan']}]
                 return {'available': True, 'status': 'completed', 'target': target, 'hosts': hosts, 'ports': [], 'reply': False}
         with tempfile.TemporaryDirectory() as folder:
-            store = RunStore(Path(folder)); runtime = Runtime(store, None, network_tools=Tools())
+            store = RunStore(Path(folder)); runtime = Runtime(store, Assistant(), network_tools=Tools())
             ident = runtime.create({'requestId': 'fixture', 'scope': '10.0.0.0/29', 'mode': 'network', 'ports': [80], 'approved': True})['id']
             runtime.workers[ident].join(5)
             run = store.get(ident)
