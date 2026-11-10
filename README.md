@@ -4,16 +4,38 @@ TraceGrid 采集 Agent，支持 Windows 与 Linux。执行控制中心派发的�
 
 Python 服务使用标准库，要求 Python 3.10+，无第三方 Python 运行依赖。可选工具需要单独构建，缺失时明确跳过。
 
+本分支是 `feat/yunfan`。它在同事的采集端上补了 macOS 本机联调：用 `route` 和 `ifconfig` 读取网卡，用系统 `ping` 做 ICMP（macOS 的 `-W` 按毫秒，至少等 1 秒），用一次发往 9 号端口的 UDP 触发邻居表后再读 `arp -n`。Nmap 使用本机已经安装的程序，不在仓库里保存扫描结果。
+
 全新拉取执行 `python scripts/setup.py --tools sdk`（Linux 用 `python3`），自动创建虚拟环境并从锁定源码构建 SDK。Nmap 等完整源码构建用 `--tools all`，依赖见 [工具子系统](tools/README.md)。只用内置协议可选 `--tools none`。安装不复制开发者的 `.local`，也不启动服务；由中心生成自己的身份配置，模板在 `config/worker.example.json`。
+
+## macOS 上和网页、控制中心一起拉起
+
+三个仓库放在同级目录，都检出 `feat/yunfan`。先按控制中心仓库的 README 初始化并启动中心，再启动本采集端，最后启动网页。需要 Python 3.10 以上和本机 Nmap。macOS 上可以用 Homebrew 安装 Nmap，并确认 `nmap` 在 `PATH` 里。
+
+```sh
+git clone --branch feat/yunfan https://github.com/xnan13179/AgentPlatformAgent.git
+cd AgentPlatformAgent
+python3 scripts/setup.py --tools none
+```
+
+控制中心的 `scripts/bootstrap.py --worker-profile` 会写好本目录的 `.local/worker.json`。这个文件有连接令牌，不要提交。模型密钥留在控制中心，采集端不保存密钥。
+
+没有配模型、或希望模型没有给出有效下一步时仍按内置计划继续时，采集端和控制中心使用同一个环境变量：
+
+```sh
+TRACEGRID_BASELINE_WITHOUT_MODEL=1 .venv/bin/python -m tracegrid.worker
+```
+
+不带这个变量时，采集端只执行模型生成的计划。带上之后，才接受来源是 `baseline` 的内置计划和下一步。采集记录写在 `.local/worker-data/`，同样不要提交。一台机器同一个采集身份只跑一个采集进程。
 
 ## 获取代码与部署准备
 
 本项目是分布式智能体的采集执行端。模型 API、对话、规划、逐步决策和集中任务存储由同级 `AgentPlatformServer` 控制中心承担；客户端只连接中心。各地点可以部署相同代码的多个 Agent 实例。
 
-当前部署分支为 `featureLou`。准备 Git、Python 3.10+；构建 Naabu/Nuclei SDK 还需要 Go，工具链版本由仓库 `go.mod` 约束。首次构建需要下载源码与依赖。
+Windows 与 Linux 服务部署沿用下面的步骤，克隆时把分支换成本分支 `feat/yunfan`。准备 Git、Python 3.10+；构建 Naabu/Nuclei SDK 还需要 Go，工具链版本由仓库 `go.mod` 约束。首次构建需要下载源码与依赖。
 
 ```powershell
-git clone --branch featureLou https://github.com/xnan13179/AgentPlatformAgent.git
+git clone --branch feat/yunfan https://github.com/xnan13179/AgentPlatformAgent.git
 cd AgentPlatformAgent
 ```
 
@@ -54,7 +76,7 @@ python scripts/setup.py
 ```bash
 sudo apt-get update
 sudo apt-get install python3 python3-venv git
-sudo git clone --branch featureLou https://github.com/xnan13179/AgentPlatformAgent.git /opt/tracegrid-agent
+sudo git clone --branch feat/yunfan https://github.com/xnan13179/AgentPlatformAgent.git /opt/tracegrid-agent
 sudo useradd --system --user-group --home-dir /opt/tracegrid-agent --shell /usr/sbin/nologin tracegrid
 sudo chown -R tracegrid:tracegrid /opt/tracegrid-agent
 cd /opt/tracegrid-agent
@@ -88,7 +110,7 @@ sudo systemctl restart tracegrid-collector
 
 ## 连接与多地点运行
 
-`python -m tracegrid` 默认也是采集模式；模块参数应为 `-m tracegrid.worker`，不能写成 `-m .\tracegrid\`。配置生成和远程中心部署见 [控制中心 README](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/README.md)。默认每 2 秒主动连接中心，回传原始证据；不监听外部命令端口。远程中心使用 HTTPS 并校验证书，回环联调可用 `http://127.0.0.1:8766`。
+`python -m tracegrid` 默认也是采集模式；模块参数应为 `-m tracegrid.worker`，不能写成 `-m .\tracegrid\`。配置生成和远程中心部署见 [控制中心 README](https://github.com/xnan13179/AgentPlatformServer/blob/feat/yunfan/README.md)。默认每 2 秒主动连接中心，回传原始证据；不监听外部命令端口。远程中心使用 HTTPS 并校验证书，回环联调可用 `http://127.0.0.1:8766`。
 
 每个地点使用独立 Agent 身份；同身份同时只运行一个进程。同主机多实例需通过 `TRACEGRID_WORKER_CONFIG` 指定不同私有配置，并在各配置中设置不同 `dataDir`，避免共用执行游标。各地点可以使用重叠私网地址，由 `siteId/networkId` 隔离。中心新增身份后需要重启加载，客户端点击“检查连接”获取更新。
 
@@ -98,11 +120,11 @@ sudo systemctl restart tracegrid-collector
 
 ## 与中心协作的智能体流程
 
-采集端通过 `agentLoopVersion=2` 声明网络与主机原子检查的逐步决策能力。中心 AI 先拆解目标，再根据工具实际结果选择下一项依赖就绪的操作；发现结果及每项服务检查结果回传后，AI 重新规划剩余检查。采集端独立校验步骤、范围与端口，执行并保存证据，再请求下一次决策。新任务没有有效模型规划或决策就暂停，不回退固定扫描；恢复后沿已有证据继续。旧任务只为保留历史恢复语义而兼容，不代表新任务可绕过模型。升级时应同时更新 Server 和 Agent，旧采集端不能领取新闭环任务。
+采集端通过 `agentLoopVersion=2` 声明网络与主机原子检查的逐步决策能力。中心 AI 先拆解目标，再根据工具实际结果选择下一项依赖就绪的操作；发现结果及每项服务检查结果回传后，AI 重新规划剩余检查。采集端独立校验步骤、范围与端口，执行并保存证据，再请求下一次决策。新任务没有有效模型规划或决策就暂停。本分支只有在 `TRACEGRID_BASELINE_WITHOUT_MODEL=1` 时才接受内置计划；恢复后沿已有证据继续。旧任务只为保留历史恢复语义而兼容，不代表新任务可绕过模型。升级时应同时更新 Server 和 Agent，旧采集端不能领取新闭环任务。
 
 采集端不直接调用模型，也不需要模型密钥。它负责操作系统接口、SDK/协议工具、主机体检 Skill、执行游标和证据回传；中心负责目标分解、工具安排、短期任务状态及同地点历史摘要。模型只能选择已注册的操作，不能向采集端注入任意 shell 文本。权限来自采集进程的实际启动账号。
 
-资源发现、服务体检与风险复核是独立能力组合；已有适配器可直接接入执行器，因此当前未额外部署 MCP。此处不是外部 Skill/MCP 自动发现系统，后续扩展仍需注册工具、参数校验与结果适配。完整职责和恢复语义见 [智能体架构](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/agent-architecture.md)。
+资源发现、服务体检与风险复核是独立能力组合；已有适配器可直接接入执行器，因此当前未额外部署 MCP。此处不是外部 Skill/MCP 自动发现系统，后续扩展仍需注册工具、参数校验与结果适配。完整职责和恢复语义见 [智能体架构](https://github.com/xnan13179/AgentPlatformServer/blob/feat/yunfan/docs/agent-architecture.md)。
 
 ## 兼容旧版与历史数据
 
@@ -134,7 +156,7 @@ ARP、Nmap、ICMP、TCP、UDP 等发现方式独立执行，不先用 Ping 结�
 
 网络工作流只接受 RFC1918/回环 IPv4，每次最多 16,384 个地址、32 个 TCP 端口；默认 UDP 设备协议端口为 `137/1900/3702/5353`，程序化请求可传空列表关闭。大网段分批处理，单独 TCP 模式限 256 个地址。完整编排、工具和协议约束见 [网络架构](docs/network-architecture.md)；本机基线见 [体检架构](docs/health-architecture.md)。
 
-端口可达不是漏洞验证，缓存和名称不是当前在线证明，无响应也不能证明设备不存在。网络可见范围受部署位置、路由、防火墙及 WLAN 配置影响。NSE 检测只覆盖已选脚本；不提供全量 CVE、完整 CIS/STIG、远端凭证体检、自动蜜点部署或攻击归因。TLS 密码套件枚举会反复握手，上游分类含 intrusive；由 AI 按实际服务与检查需求选择，不宣称所有检查都是被动读取。具体清单、来源与局限见 [深入体检说明](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/deep-inspection.md)。
+端口可达不是漏洞验证，缓存和名称不是当前在线证明，无响应也不能证明设备不存在。网络可见范围受部署位置、路由、防火墙及 WLAN 配置影响。NSE 检测只覆盖已选脚本；不提供全量 CVE、完整 CIS/STIG、远端凭证体检、自动蜜点部署或攻击归因。TLS 密码套件枚举会反复握手，上游分类含 intrusive；由 AI 按实际服务与检查需求选择，不宣称所有检查都是被动读取。具体清单、来源与局限见 [深入体检说明](https://github.com/xnan13179/AgentPlatformServer/blob/feat/yunfan/docs/deep-inspection.md)。
 
 ## 跳过、暂停与失败恢复
 

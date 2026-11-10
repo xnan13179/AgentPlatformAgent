@@ -14,7 +14,13 @@ def icmp_echo(target, timeout):
     executable = shutil.which('ping')
     if not executable:
         return {'available': False, 'status': 'skipped', 'target': target, 'reason': '系统未提供 ping 工具'}
-    args = [executable, '-n', '1', '-w', str(max(100, int(timeout * 1000))), target] if platform.system() == 'Windows' else [executable, '-n', '-c', '1', '-W', str(max(1, int(timeout))), target]
+    if platform.system() == 'Windows':
+        args = [executable, '-n', '1', '-w', str(max(100, int(timeout * 1000))), target]
+    elif platform.system() == 'Darwin':
+        # macOS -W is milliseconds. A 1-second floor keeps a short task timeout from expiring before the reply.
+        args = [executable, '-n', '-c', '1', '-W', str(max(1000, int(timeout * 1000))), target]
+    else:
+        args = [executable, '-n', '-c', '1', '-W', str(max(1, int(timeout))), target]
     try:
         result = subprocess.run(args, capture_output=True, timeout=max(2, timeout + 1))
         # Windows ping may return 0 for an ICMP unreachable reply. Require an actual TTL-bearing echo reply.

@@ -1,9 +1,11 @@
-"""On-link ARP resolution without Npcap: Windows IP Helper or a Linux packet socket."""
+"""On-link ARP resolution without Npcap: Windows IP Helper, macOS neighbor lookup, or a Linux packet socket."""
 import ctypes
 import ipaddress
 import platform
+import re
 import socket
 import struct
+import subprocess
 import time
 
 
@@ -14,10 +16,10 @@ def on_link(target, interfaces):
 
 
 def available():
-    if platform.system() == 'Windows':
+    if platform.system() in ('Windows', 'Darwin'):
         return True, ''
     if platform.system() != 'Linux' or not hasattr(socket, 'AF_PACKET'):
-        return False, '主动 ARP 仅支持 Windows IP Helper 或 Linux packet socket'
+        return False, '主动 ARP 仅支持 Windows IP Helper、macOS 邻居解析或 Linux packet socket'
     try:
         with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0806)):
             return True, ''
@@ -52,6 +54,33 @@ def parse_reply(frame, target, source):
     return ':'.join(f'{value:02x}' for value in frame[22:28])
 
 
+def read_neighbor(target):
+    result = subprocess.run(['arp', '-n', target], capture_output=True, text=True, timeout=2)
+    match = re.search(r'\bat\s+([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})\b', result.stdout, re.I)
+    if not match:
+        return None
+    return ':'.join(part.zfill(2) for part in match.group(1).split(':'))
+
+
+def darwin_resolve(target, timeout):
+    cached = read_neighbor(target)
+    if cached:
+        return cached, False
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as channel:
+            channel.settimeout(max(.2, timeout))
+            channel.sendto(b'\x00', (target, 9))
+    except OSError:
+        pass
+    deadline = time.monotonic() + max(.2, timeout)
+    while time.monotonic() < deadline:
+        found = read_neighbor(target)
+        if found:
+            return found, True
+        time.sleep(.05)
+    return None, False
+
+
 def linux_resolve(target, interface, timeout):
     import fcntl
     with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0806)) as channel:
@@ -78,19 +107,32 @@ def arp_probe(target, timeout, interfaces):
         return {**base, 'status': 'skipped', 'reason': '目标不在 Agent 直连网段，ARP 不能跨路由；由 TCP/UDP 继续发现'}
     base.update(sourceIp=interface['ip'], interface=interface.get('name', ''), onLinkCidr=interface['cidr'])
     try:
-        windows = platform.system() == 'Windows'
+        system = platform.system()
         diagnostic = {}
-        mac = windows_resolve(target, interface['ip'], diagnostic) if windows else linux_resolve(target, interface, timeout)
-        if windows:
+        live = system == 'Linux'
+        if system == 'Windows':
+            mac = windows_resolve(target, interface['ip'], diagnostic)
             base.update(diagnostic=diagnostic, timeoutManagedBy='windows-ip-helper')
+        elif system == 'Darwin':
+            mac, live = darwin_resolve(target, timeout)
+            base.update(timeoutManagedBy='darwin-neighbor-cache')
+        else:
+            mac = linux_resolve(target, interface, timeout)
         if not mac or int(mac[:2], 16) & 1 or int(mac.replace(':', ''), 16) == 0:
             reason = {67: 'Windows ARP 未收到目标回复（67）；可能不可达、链路隔离或目标当前未响应，不能据此断定不存在',
                       1168: 'Windows 未找到指定来源 IP（1168）；请检查网卡和来源地址',
                       5: 'Windows ARP 接口拒绝访问（5）', 50: '当前系统不支持此 ARP 接口（50）'}.get(diagnostic.get('errorCode'))
             return {**base, 'reason': reason or '未取得有效 ARP 解析；不能据此判断地址不存在'}
-        observation = 'Windows SendARP 地址解析，可能命中系统缓存；不单独断言当前在线' if windows else '收到目标 IPv4 地址的 ARP 回复；可能存在代理 ARP'
+        if system == 'Windows':
+            observation = 'Windows SendARP 地址解析，可能命中系统缓存；不单独断言当前在线'
+        elif system == 'Darwin' and not live:
+            observation = 'macOS 邻居缓存中的地址解析；不单独断言当前在线'
+        elif system == 'Darwin':
+            observation = 'macOS 发出地址解析后读到新的邻居记录；可能存在代理 ARP'
+        else:
+            observation = '收到目标 IPv4 地址的 ARP 回复；可能存在代理 ARP'
         return {**base, 'hosts': [{'ip': target, 'mac': mac, 'services': [], 'method': 'arp_probe',
-                                  'observation': observation, 'liveReply': not windows}], 'reason': observation}
+                                  'observation': observation, 'liveReply': live}], 'reason': observation}
     except socket.timeout:
         return {**base, 'reason': '未收到 ARP 回复；不能据此判断地址不存在'}
     except (OSError, ValueError, AttributeError):

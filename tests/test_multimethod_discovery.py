@@ -142,6 +142,17 @@ class MultiDiscoveryTests(unittest.TestCase):
         self.assertFalse(result['hosts'][0]['liveReply'])
         self.assertIn('缓存', result['reason'])
 
+    def test_darwin_arp_uses_neighbor_cache_and_marks_fresh_resolution(self):
+        with patch('tracegrid.tools.network.arp.platform.system', return_value='Darwin'), patch('tracegrid.tools.network.arp.read_neighbor', side_effect=[None, '02:00:00:00:00:09']), patch('tracegrid.tools.network.arp.socket.socket') as opened:
+            result = arp_probe('10.0.0.2', .2, [{'ip': '10.0.0.1', 'cidr': '10.0.0.0/24', 'name': 'en0'}])
+        opened.return_value.__enter__.return_value.sendto.assert_called_once()
+        self.assertTrue(result['hosts'][0]['liveReply'])
+        self.assertEqual(result['hosts'][0]['mac'], '02:00:00:00:00:09')
+        with patch('tracegrid.tools.network.arp.platform.system', return_value='Darwin'), patch('tracegrid.tools.network.arp.read_neighbor', return_value='02:00:00:00:00:08'), patch('tracegrid.tools.network.arp.socket.socket') as opened:
+            cached = arp_probe('10.0.0.2', .2, [{'ip': '10.0.0.1', 'cidr': '10.0.0.0/24', 'name': 'en0'}])
+        opened.assert_not_called()
+        self.assertFalse(cached['hosts'][0]['liveReply'])
+
     def test_udp_parsers_reject_bad_transactions_and_decode_device_protocols(self):
         packet = query(137, 42)
         self.assertEqual(struct.unpack('!H', packet[:2])[0], 42)

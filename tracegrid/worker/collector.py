@@ -1,5 +1,6 @@
 """Outbound worker: durable assignments, replayable snapshots and local scope enforcement."""
 import ipaddress
+import os
 import threading
 import time
 import uuid
@@ -62,7 +63,7 @@ class Collector:
         if mode == 'network' or mode == 'local' and assignment.get('agentLoop'):
             plan = assignment.get('plan') or {}
             (validate_host_plan if mode == 'local' else validate_plan)({key: plan[key] for key in ('summary', 'steps')})
-            if plan.get('source') != 'model':
+            if plan.get('source') != 'model' and not (os.environ.get('TRACEGRID_BASELINE_WITHOUT_MODEL') == '1' and plan.get('source') == 'baseline'):
                 raise ValueError('采集端只接受真实模型生成的计划；不会运行基线回退')
 
     def _accept(self, assignment):
@@ -113,7 +114,7 @@ class Collector:
             raise ValueError('中心返回完成但本地仍有待执行操作；保留证据并停止')
         if self.store.get(ident)['status'] != 'running':
             return None
-        if decision.get('source') != 'model':
+        if decision.get('source') != 'model' and not (os.environ.get('TRACEGRID_BASELINE_WITHOUT_MODEL') == '1' and decision.get('source') == 'baseline'):
             self.store.update(ident, lambda value: value.update(status='paused', error='中心未返回有效 AI 决策；未执行工具。'))
             return None
         if decision.get('plan'):

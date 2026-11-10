@@ -31,5 +31,14 @@ class InterfaceTests(unittest.TestCase):
         self.assertTrue(record['interfaces'][0]['defaultRoute'])
         self.assertEqual(record['interfaces'][0]['ip'], '10.2.3.4')
 
+    def test_darwin_reads_ifconfig_and_default_route(self):
+        route = subprocess.CompletedProcess([], 0, 'interface: en0\n', '')
+        listing = subprocess.CompletedProcess([], 0, 'lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384\n\tinet 127.0.0.1 netmask 0xff000000\nen0: flags=8863<UP,BROADCAST,RUNNING> mtu 1500\n\tinet 10.9.8.7 netmask 0xffffff00 broadcast 10.9.8.255\n', '')
+        with patch('tracegrid.tools.interfaces.platform.system', return_value='Darwin'), patch('tracegrid.tools.interfaces.subprocess.run', side_effect=[route, listing]):
+            record = local_interfaces()
+        self.assertEqual(record['interfaces'][0]['ip'], '10.9.8.7')
+        self.assertEqual(record['interfaces'][0]['cidr'], '10.9.8.0/24')
+        self.assertTrue(record['interfaces'][0]['defaultRoute'])
+
 
 if __name__ == '__main__': unittest.main()
