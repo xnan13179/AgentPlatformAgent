@@ -1,0 +1,16 @@
+id: tracegrid-http-baseline
+info:
+  name: TraceGrid HTTP response baseline
+  author: tracegrid
+  severity: info
+  description: Records a missing nosniff header for configuration review; no vulnerability assertion.
+  tags: tracegrid,baseline
+http:
+  - method: HEAD
+    path:
+      - "{{BaseURL}}/"
+    redirects: false
+    matchers:
+      - type: dsl
+        dsl:
+          - "!contains(tolower(all_headers), 'x-content-type-options: nosniff')"

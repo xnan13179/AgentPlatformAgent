@@ -1,0 +1,21 @@
+id: tracegrid-spring-env
+info:
+  name: Spring Actuator environment exposed without credentials
+  author: tracegrid
+  severity: high
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/actuator/env"
+    redirects: false
+    matchers-condition: and
+    matchers:
+      - type: status
+        status: [200]
+      - type: word
+        part: header
+        words: ['json']
+      - type: word
+        part: body
+        condition: and
+        words: ['"propertySources"', '"activeProfiles"']

@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "agentId": "office-a",
+  "serverUrl": "https://tracegrid.example.com",
+  "token": "REPLACE_WITH_CENTER_PROVISIONED_AGENT_TOKEN"
+}

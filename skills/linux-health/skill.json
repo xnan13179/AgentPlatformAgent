@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "linux-health",
+  "name": "Linux 本机安全体检",
+  "platform": "Linux",
+  "tool": "linux_health",
+  "checks": [
+    "linux-ssh",
+    "linux-firewall",
+    "linux-aslr",
+    "linux-ptrace",
+    "linux-kernel-pointers",
+    "linux-kernel-logs",
+    "linux-syn-cookies",
+    "linux-icmp-redirects",
+    "linux-ip-forward",
+    "linux-shadow-permissions",
+    "linux-passwd-permissions",
+    "linux-sudoers-permissions",
+    "linux-sshd-permissions",
+    "linux-root-accounts",
+    "linux-listening-services",
+    "disk-capacity"
+  ],
+  "readOnly": true,
+  "sources": [
+    "https://man.openbsd.org/sshd.8",
+    "https://wiki.nftables.org/wiki-nftables/index.php/Configuring_chains",
+    "https://cisofy.com/lynis/"
+  ],
+  "optionalChecks": [
+    "lynis-audit"
+  ]
+}

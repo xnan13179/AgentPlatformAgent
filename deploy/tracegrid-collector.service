@@ -1,0 +1,20 @@
+[Unit]
+Description=TraceGrid outbound collection worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tracegrid
+Group=tracegrid
+WorkingDirectory=/opt/tracegrid-agent
+ExecStart=/opt/tracegrid-agent/.venv/bin/python -m tracegrid.worker
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/tracegrid-agent/.local
+
+[Install]
+WantedBy=multi-user.target

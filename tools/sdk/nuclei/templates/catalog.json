@@ -1,0 +1,6 @@
+[
+  {"id":"tracegrid-git-metadata","title":"Web 可读取 Git 仓库元数据","severity":"medium","kind":"configuration","product":"Web 静态站点或源码部署目录","impact":"可能进一步暴露源码、提交历史或部署配置。","recommendation":"禁止 Web 访问 .git 目录，将仓库元数据移出发布目录，并核对是否曾泄露凭据。","paths":["/.git/HEAD"],"version":"1"},
+  {"id":"tracegrid-directory-index","title":"Web 根目录启用文件索引","severity":"low","kind":"configuration","product":"Apache / nginx / IIS 文件服务","impact":"访问者可枚举目录和文件；是否存在敏感文件需要结合业务用途确认。","recommendation":"不需要公开目录时关闭自动索引；下载站点按用途限制目录与权限。","paths":["/"],"version":"1"},
+  {"id":"tracegrid-spring-env","title":"未提供凭据即可读取 Spring 环境信息","severity":"high","kind":"configuration","product":"Spring Boot Actuator","impact":"环境属性和配置来源可被读取，可能暴露内部部署信息；敏感值是否脱敏需进一步核对。","recommendation":"限制 Actuator 的网络访问并启用身份认证，关闭非必要端点，核对敏感字段脱敏。","paths":["/actuator/env"],"version":"1"},
+  {"id":"tracegrid-phpinfo","title":"公开的 PHP 运行环境诊断页","severity":"medium","kind":"configuration","product":"PHP","impact":"诊断页泄露运行版本、路径和环境配置，帮助枚举内部环境。","recommendation":"删除生产环境的 phpinfo 诊断页；确认是否暴露凭据或环境变量。","paths":["/phpinfo.php"],"version":"1"}
+]
