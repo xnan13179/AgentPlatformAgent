@@ -1,6 +1,6 @@
 # AgentPlatformAgent · TraceGrid
 
-TraceGrid 采集 Agent，支持 Windows 与 Linux。执行控制中心派发的工具计划、发现网络资源和进行本机/服务体检，保留本地证据并回传；开源 SDK、扫描工具与协议探测通过独立适配器接入。
+TraceGrid 采集 Agent，支持 Windows 与 Linux，并提供 macOS 网卡读取、邻居解析和 ICMP 发现适配。执行控制中心派发的工具计划、发现网络资源和进行本机/服务体检，保留本地证据并回传；开源 SDK、扫描工具与协议探测通过独立适配器接入。
 
 Python 服务使用标准库，要求 Python 3.10+，无第三方 Python 运行依赖。可选工具需要单独构建，缺失时明确跳过。
 
@@ -46,6 +46,22 @@ python scripts/setup.py
 之后启动客户端，在“检查连接”中确认 Agent 在线及网段正确。连接远程中心时，直接使用该中心交付的 Agent 配置，不要另外在本机初始化一套中心。
 
 只运行内置协议采集可用 `python scripts/setup.py --tools none`，此时未构建的工具会明确跳过。`--tools sdk` 只构建 Naabu/Nuclei SDK；Windows 还需 Nmap 时运行 `python scripts/setup.py --tools all`，要求 CMake 和 Visual Studio 2022 C++ 工具链。部分原始报文模式仍取决于系统驱动与运行权限，当前进程的实际能力会报告给中心。
+
+## macOS 本地联调
+
+Server、Agent、Client 放在同级目录。先在 Server 中执行 `python3 scripts/setup.py`，再用 `.venv/bin/python scripts/bootstrap.py --worker-profile ../AgentPlatformAgent/.local/worker.json` 初始化配置并启动中心。
+
+在 Agent 根目录执行：
+
+```sh
+python3 scripts/setup.py --tools none
+.venv/bin/python scripts/check_tools.py
+.venv/bin/python -m tracegrid.worker
+```
+
+需要 Nmap 时在采集机安装并确保命令在 PATH 中，例如 `brew install nmap`；Naabu/Nuclei 仍可通过 `--tools sdk` 从源码构建。网卡使用 `ifconfig` 与默认路由读取，ARP 使用系统邻居解析，已有缓存不单独视为在线证据。macOS 不提供 Windows/Linux 本机基线检查，不支持的工具按实际能力跳过。
+
+本分支移植了 `feat/yunfan` 的 macOS 兼容改动，仍要求中心 AI 规划并逐步决策，未引入无模型固定扫描回退。开发验证在 Windows 完成，macOS 实机仍需部署后验证。
 
 ## Linux 采集点部署
 

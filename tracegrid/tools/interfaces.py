@@ -22,6 +22,23 @@ def normalize(rows):
     return sorted(values, key=lambda item: (not item['defaultRoute'], item['name'], item['ip']))
 
 
+def darwin_rows():
+    route = subprocess.run(['route', '-n', 'get', 'default'], capture_output=True, text=True, timeout=5)
+    listing = subprocess.run(['ifconfig'], capture_output=True, text=True, timeout=5)
+    if route.returncode or listing.returncode:
+        raise ValueError('Interface read failed')
+    default_if = next((line.split(':', 1)[1].strip() for line in route.stdout.splitlines() if line.strip().startswith('interface:')), '')
+    rows, name = [], ''
+    for line in listing.stdout.splitlines():
+        if line and not line[:1].isspace():
+            name = line.split(':', 1)[0]
+            continue
+        parts = line.split()
+        if len(parts) >= 4 and parts[0] == 'inet' and parts[2] == 'netmask':
+            rows.append({'name': name, 'ip': parts[1], 'prefix': bin(int(parts[3], 16)).count('1'), 'defaultRoute': name == default_if})
+    return rows
+
+
 def local_interfaces():
     try:
         if platform.system() == 'Windows':
@@ -31,6 +48,8 @@ def local_interfaces():
             if result.returncode: raise ValueError('Interface read failed')
             rows = json.loads(result.stdout.decode('utf-8-sig') or '[]')
             rows = rows if isinstance(rows, list) else [rows]
+        elif platform.system() == 'Darwin':
+            rows = darwin_rows()
         else:
             addresses = subprocess.run(['ip', '-j', '-4', 'address', 'show', 'up'], capture_output=True, timeout=5)
             routes = subprocess.run(['ip', '-j', '-4', 'route', 'show', 'default'], capture_output=True, timeout=5)
