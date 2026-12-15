@@ -19,7 +19,7 @@
 - [Microsoft Get-NetFirewallProfile](https://learn.microsoft.com/en-us/powershell/module/netsecurity/get-netfirewallprofile)：原生防火墙配置读取，已接入。
 - [Microsoft Get-MpComputerStatus](https://learn.microsoft.com/en-us/powershell/module/defender/get-mpcomputerstatus)：Defender 观测，已接入。
 - [Lynis](https://cisofy.com/lynis/)：Linux/macOS/Unix 系统审计；已实现可选外部适配器，没有复制 GPL 实现，也没有在 Windows 上假装运行。
-- [Nmap 服务版本探测](https://nmap.org/book/man-version-detection.html)：已接入已观测开放端口的轻量服务识别，以及固定 NSE 协议、配置和 MS17-010 检测；Nmap 可从锁定源码构建到项目中，缺失时跳过。详细脚本与覆盖边界见 [深入体检](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/deep-inspection.md)。
+- [Nmap 服务版本探测](https://nmap.org/book/man-version-detection.html)：已接入已观测开放端口的服务与版本识别，以及固定 NSE 协议、配置和 MS17-010 检测；Nmap 可从锁定源码构建到项目中，缺失时跳过。详细脚本与覆盖边界见 [深入体检](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/deep-inspection.md)。
 - [Cloudflare security-audit-skill](https://github.com/cloudflare/security-audit-skill)：代码审计工作流，适合审查工程，不直接当成主机体检执行器。
 - [OpenSCAP](https://www.open-scap.org/) 与 [SCAP Security Guide](https://github.com/ComplianceAsCode/content)：后续 Linux CIS/STIG 基线扩展候选，依赖发行版、策略版本和 root 读取权限；本版未宣称实现完整标准。
 

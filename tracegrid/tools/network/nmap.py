@@ -73,17 +73,20 @@ def parse_xml(data, scope, ports, partial=False):
     return hosts
 
 
-def nmap_scan(scope, ports, discovery=False, timeout=.8):
+def nmap_scan(scope, ports, discovery=False, timeout=.8, depth='light'):
+    if depth not in ('light', 'deep'):
+        raise ValueError('Nmap 检查程度无效')
     started = time.monotonic()
     executable = resolve_binary('nmap')
     if not executable:
-        return {'available': False, 'status': 'skipped', 'reason': '未安装 Nmap；保留原生 TCP 观测结果', 'hosts': []}
+        return {'available': False, 'status': 'skipped', 'inspectionProfile': 'standard',
+                'reason': '未安装 Nmap；保留原生 TCP 观测结果', 'hosts': []}
     with tempfile.TemporaryDirectory(prefix='tracegrid-nmap-') as directory:
         output = Path(directory) / 'result.xml'
-        # A /25 x 32-port block needs >=32 s at 128 probes/s even without retries.
-        # A fixed 30 s host budget discards hosts before all approved ports have been tried.
+        # Account for one retry and the socket wait when timeouts reduce the 128-probe concurrency.
+        # Each workflow unit is at most /25 x 32 ports; its processes keep independent budgets.
         address_count = ipaddress.ip_network(scope).num_addresses
-        host_budget = max(45, math.ceil(address_count * len(ports) / 128 * 2) + 10) if discovery else 45
+        host_budget = max(45, math.ceil(address_count * len(ports) / 128 * max(1, timeout) * 2) + 10) if discovery else 90
         args = [executable, '-n', '--unprivileged', '--max-retries', '1', '--host-timeout', str(host_budget) + 's',
                 '--max-rate', '128', '--min-parallelism', '128' if discovery else '32', '--max-parallelism', '128',
                 '--min-hostgroup', str(min(128, ipaddress.ip_network(scope).num_addresses)), '--max-hostgroup', '128',
@@ -97,9 +100,9 @@ def nmap_scan(scope, ports, discovery=False, timeout=.8):
         # Scan every approved address regardless of ICMP. Connect works without Npcap/raw privileges.
         args += ['-sT', '-Pn', '-p', ','.join(map(str, ports))]
         if not discovery:
-            args += ['-sV', '--version-light']
+            args += ['-sV', '--version-intensity', '7']
         args += ['-oX', str(output), scope]
-        deadline = max(60, min(180, math.ceil(ipaddress.ip_network(scope).num_addresses * len(ports) / 128 * 4) + 30)) if discovery else 60
+        deadline = max(60, min(180, max(host_budget + 30, math.ceil(address_count * len(ports) / 128 * 4) + 30))) if discovery else 120
         timed_out, stderr, code = False, '', None
         try:
             try:
@@ -117,10 +120,11 @@ def nmap_scan(scope, ports, discovery=False, timeout=.8):
             host_timeouts = data.count('timedout="true"')
             incomplete = incomplete or host_timeouts > 0
             return {'available': True, 'status': 'partial' if incomplete else 'completed', 'hosts': hosts,
-                    'profile': 'tcp-connect-no-ping' if discovery else 'tcp-version-light',
+                    'profile': 'tcp-connect-no-ping' if discovery else 'tcp-version-standard',
+                    'inspectionProfile': 'standard', 'versionIntensity': None if discovery else 7,
                     'scope': scope, 'scannedPorts': ports, 'exitCode': code, 'timedOut': timed_out, 'hostTimeouts': host_timeouts,
                     'durationSeconds': round(time.monotonic() - started, 2), 'diagnostic': stderr,
-                    'reason': 'Nmap 对全部授权地址执行 TCP Connect，不依赖 ICMP；仅保留开放或拒绝响应的主机' if discovery else 'Nmap 轻量服务识别'}
+                    'reason': 'Nmap 对全部授权地址执行 TCP Connect，不依赖 ICMP；仅保留开放或拒绝响应的主机' if discovery else 'Nmap 标准服务与产品识别（强度 7）'}
         except (OSError, ValueError, ET.ParseError):
             return {'available': False, 'status': 'unknown', 'reason': 'Nmap 执行失败、超时或输出无效',
-                    'scope': scope, 'exitCode': code, 'timedOut': timed_out, 'diagnostic': stderr, 'hosts': []}
+                    'scope': scope, 'inspectionProfile': 'standard', 'exitCode': code, 'timedOut': timed_out, 'diagnostic': stderr, 'hosts': []}

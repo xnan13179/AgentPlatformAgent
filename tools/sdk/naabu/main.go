@@ -75,7 +75,7 @@ func execute() error {
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println("tracegrid-naabu-sdk v1 / naabu v2.7.0")
+		fmt.Println("tracegrid-naabu-sdk v2 / naabu v2.7.0 / scoped-public-ipv4 / tcp-port-budget-1024")
 		return
 	}
 	if err := execute(); err != nil {

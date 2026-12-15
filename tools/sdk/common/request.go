@@ -24,10 +24,10 @@ func (r Request) Validate() error {
 		return errors.New("IPv4 scope must contain at most 256 addresses")
 	}
 	addr := prefix.Masked().Addr()
-	if !addr.IsPrivate() && !addr.IsLoopback() {
-		return errors.New("scope must be private or loopback")
+	if !addr.IsGlobalUnicast() && !addr.IsLoopback() {
+		return errors.New("scope must be a concrete unicast network")
 	}
-	if len(r.Ports) < 1 || len(r.Ports) > 32 || r.Timeout < 0.1 || r.Timeout > 2 {
+	if len(r.Ports) < 1 || len(r.Ports) > 1024 || r.Timeout < 0.1 || r.Timeout > 2 {
 		return errors.New("invalid limits")
 	}
 	for _, p := range r.Ports {
