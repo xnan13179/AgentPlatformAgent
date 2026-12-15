@@ -1,0 +1,427 @@
+[
+  {
+    "id": "CVE-2023-0678",
+    "title": "PHPIPAM <v1.5.1 - Missing Authorization",
+    "severity": "medium",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-0678"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-0678 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/functions/scripts/find_full_subnets.php"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-0678.yaml",
+    "license": "MIT",
+    "sha256": "edfbbd1425e2bddd",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-22232",
+    "title": "Adobe Connect < 12.1.5 - Local File Disclosure",
+    "severity": "medium",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-22232"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-22232 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/system/download?download-url=/_a7/p49dm7f4qjyt/output/&name=exam.pdf"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-22232.yaml",
+    "license": "MIT",
+    "sha256": "12a416586ef5a0f0",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-23752",
+    "title": "Joomla! Webservice - Password Disclosure",
+    "severity": "medium",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-23752"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-23752 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/api/index.php/v1/config/application?public=true",
+      "{{BaseURL}}/api/v1/config/application?public=true"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-23752.yaml",
+    "license": "MIT",
+    "sha256": "667c8d708ab54f52",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-27179",
+    "title": "GDidees CMS v3.9.1 - Arbitrary File Download",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-27179"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-27179 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/_admin/imgdownload.php?filename=imgdownload.php"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-27179.yaml",
+    "license": "MIT",
+    "sha256": "d23fb8250203eeb0",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-2766",
+    "title": "Weaver OA 9.5 - Information Disclosure",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-2766"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-2766 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/building/backmgr/urlpage/mobileurl/configfile/jx2_config.ini"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-2766.yaml",
+    "license": "MIT",
+    "sha256": "d254ab160f03523b",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-2796",
+    "title": "EventON <= 2.1 - Missing Authorization",
+    "severity": "medium",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-2796"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-2796 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/wp-admin/admin-ajax.php?action=eventon_ics_download&event_id=1"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-2796.yaml",
+    "license": "MIT",
+    "sha256": "265dedf23bc587c4",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-29298",
+    "title": "Adobe ColdFusion - Access Control Bypass",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-29298"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-29298 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}//CFIDE/wizards/common/utils.cfc?method=wizardHash&inPassword=foo&_cfclient=true&returnFormat=wddx"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-29298.yaml",
+    "license": "MIT",
+    "sha256": "4b41a319dd052744",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-3139",
+    "title": "Protect WP Admin < 4.0 - Unauthenticated Protection Bypass",
+    "severity": "medium",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-3139"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-3139 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/wp-content/plugins/protect-wp-admin/readme.txt",
+      "{{BaseURL}}/wp-login.php?action=lostpassword&error=invalidkey"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-3139.yaml",
+    "license": "MIT",
+    "sha256": "b6d0717d6dd23b2d",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-32077",
+    "title": "Netmaker - Hardcoded DNS Secret Key",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-32077"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-32077 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/api/dns"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-32077.yaml",
+    "license": "MIT",
+    "sha256": "f8e2136df0f12ffa",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-3219",
+    "title": "EventON Lite < 2.1.2 - Arbitrary File Download",
+    "severity": "medium",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-3219"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-3219 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/wp-admin/admin-ajax.php?action=eventon_ics_download&event_id=1"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-3219.yaml",
+    "license": "MIT",
+    "sha256": "d694e547051fecc7",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-33568",
+    "title": "Dolibarr Unauthenticated Contacts Database Theft",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-33568"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-33568 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/public/ticket/ajax/ajax.php?action=getContacts&email=%"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-33568.yaml",
+    "license": "MIT",
+    "sha256": "facb48d68266ea5d",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-33960",
+    "title": "OpenProject < 12.5.4 - Project Identifiers Exposure",
+    "severity": "medium",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-33960"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-33960 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/robots.txt"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-33960.yaml",
+    "license": "MIT",
+    "sha256": "26bad6d05ab9ab75",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-34092",
+    "title": "Vite Dev Server - Information Exposure",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-34092"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-34092 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/.env",
+      "{{BaseURL}}//.env"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-34092.yaml",
+    "license": "MIT",
+    "sha256": "223f657d6cecf609",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-36144",
+    "title": "Intelbras Switch - Information Disclosure",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-36144"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-36144 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/cgi-bin/exportCfgwithpasswd"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-36144.yaml",
+    "license": "MIT",
+    "sha256": "31902b7ea424e39f",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-36347",
+    "title": "POS Codekop v2.0 - Broken Authentication",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-36347"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-36347 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/excel.php",
+      "{{BaseURL}}/pos-kasir-php/excel.php"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-36347.yaml",
+    "license": "MIT",
+    "sha256": "721e4b397967df06",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-37474",
+    "title": "Copyparty <= 1.8.2 - Directory Traversal",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-37474"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-37474 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/.cpr/%2Fetc%2Fpasswd"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-37474.yaml",
+    "license": "MIT",
+    "sha256": "f77c45cd8d3b34d4",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-37599",
+    "title": "Issabel PBX 4.0.0-6 - Directory Listing",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-37599"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-37599 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/modules/"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-37599.yaml",
+    "license": "MIT",
+    "sha256": "32b9c98177e0e33b",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-37645",
+    "title": "EyouCms v1.6.3 - Information Disclosure",
+    "severity": "medium",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-37645"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-37645 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/data/model/custom_model_path/recruit.filelist.txt"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-37645.yaml",
+    "license": "MIT",
+    "sha256": "03a2f5984c8eedeb",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-38205",
+    "title": "Adobe ColdFusion - Access Control Bypass",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-38205"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-38205 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/hax/..CFIDE/wizards/common/utils.cfc?method=wizardHash&inPassword=foo&_cfclient=true&returnFormat=wddx"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-38205.yaml",
+    "license": "MIT",
+    "sha256": "3cf9e5122da07183",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  },
+  {
+    "id": "CVE-2023-39677",
+    "title": "PrestaShop MyPrestaModules - PhpInfo Disclosure",
+    "severity": "high",
+    "kind": "vulnerability",
+    "product": "Web 组件（官方模板库）",
+    "cves": [
+      "CVE-2023-39677"
+    ],
+    "impact": "官方检测模板命中的端点或版本特征，与 CVE-2023-39677 关联；命中是复核项，不等于已确认可利用。",
+    "recommendation": "结合补丁状态与业务证据复核，必要时升级修复并复测。",
+    "paths": [
+      "{{BaseURL}}/modules/simpleimportproduct/send.php?phpinfo=1",
+      "{{BaseURL}}/modules/updateproducts/send.php?phpinfo=1"
+    ],
+    "version": "official-2023",
+    "source": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2023/CVE-2023-39677.yaml",
+    "license": "MIT",
+    "sha256": "448df8e6aa72839b",
+    "status": "官方检测模板命中，需复核",
+    "confidence": "candidate"
+  }
+]

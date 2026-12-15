@@ -54,24 +54,28 @@ def nuclei_baseline(target, port, timeout):
 
 
 def nuclei_checks(target, port, timeout, template_ids, scheme=None):
-    from .template_catalog import selected, DIRECTORY
+    from .template_catalog import selected, template_path
     entries = selected(template_ids)
     scheme = scheme or ('https' if port in (443, 8443) else 'http')
     if scheme not in ('http', 'https'):
         raise ValueError('Invalid service scheme')
     base = {'target': target, 'port': port, 'selectedTemplates': entries,
             'coverage': '仅检查选定端点和明确路径；未命中不表示其他路径或整个资产没有问题。'}
+    hashes = {entry['id']: hashlib.sha256(template_path(entry).read_bytes()).hexdigest() for entry in entries}
     sdk = sdk_execute('nuclei', target + '/32', [port], timeout, target, template_ids, scheme)
-    hashes = {entry['id']: hashlib.sha256((DIRECTORY / (entry['id'] + '.yaml')).read_bytes()).hexdigest() for entry in entries}
     if sdk and sdk.get('available') and sdk.get('selectedTemplates') == template_ids and all(sdk.get('templateHashes', {}).get(key) == value for key, value in hashes.items()):
         matches = sdk.get('matches', [])
     else:
+        # Extra (curated CVE) templates are not embedded in the Go SDK; the CLI is the
+        # only executor for them until the SDK is rebuilt with the pack included.
         binary = executable('nuclei')
         if not binary:
-            return {**base, 'available': False, 'status': 'skipped', 'reason': '需要重建 v2 Nuclei SDK 或安装 Nuclei CLI，当前未执行专项检查'}
+            return {**base, 'available': False, 'status': 'skipped',
+                    'reason': '需要重建 Nuclei SDK 或安装 Nuclei CLI，当前未执行专项检查'}
         with tempfile.TemporaryDirectory(prefix='tracegrid-issues-') as folder:
             output = Path(folder) / 'result.jsonl'
-            args = [binary, '-u', f'{scheme}://{target}:{port}', '-rsr', '65536', '-t', ','.join(str(DIRECTORY / (entry['id'] + '.yaml')) for entry in entries),
+            args = [binary, '-u', f'{scheme}://{target}:{port}', '-rsr', '65536',
+                    '-t', ','.join(str(template_path(entry)) for entry in entries),
                     '-jsonl', '-o', str(output), '-silent', '-duc', '-ni', '-dr', '-rl', '10', '-c', '1', '-bs', '1',
                     '-timeout', '2', '-retries', '0', '-omit-raw', '-omit-template']
             try:
@@ -87,7 +91,9 @@ def nuclei_checks(target, port, timeout, template_ids, scheme=None):
     for match in matches:
         entry = indexed.get(match.get('templateId'))
         url = urlsplit(match.get('matchedAt', ''))
-        if not entry or url.hostname != target or (url.port or (443 if url.scheme == 'https' else 80)) != port or url.path not in entry['paths']:
+        location = url.path + ('?' + url.query if url.query else '')
+        expected = [path.replace('{{BaseURL}}', '') for path in entry['paths']] if entry else []
+        if not entry or url.hostname != target or (url.port or (443 if url.scheme == 'https' else 80)) != port or location not in expected:
             raise ValueError('Unexpected template endpoint or match')
         normalized.append({**entry, 'templateId': entry['id'], 'matchedAt': match['matchedAt'],
                            'templateSha256': hashes[entry['id']]})
