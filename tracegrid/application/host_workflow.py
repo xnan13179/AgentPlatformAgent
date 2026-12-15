@@ -1,10 +1,12 @@
 """Model-authorized local audit. No blanket health collection in this workflow."""
 from ..domain.host_plan import validate_host_plan
 from ..domain.network.actions import eligible_steps, DONE
+from ..domain.agent_actions import validate_action_plan, ready_actions, DONE as AGENT_DONE
 from ..domain.health import judge, health_assessment
 from ..tools.host_actions import HostActions
 from .operations import operation, evidence, node
 from .decisions import select_step
+from .network_workflow import apply_replan
 
 
 class HostWorkflow:
@@ -21,16 +23,26 @@ class HostWorkflow:
                 return False
             self.store.update(ident, lambda value: value.update(plan={**plan, 'source': 'model'}, stepResults={}, total=len(plan['steps'])))
         while self.active(ident):
+            if self.store.get(ident).get('pendingReplan'):
+                apply_replan(self.store, ident)
             run = self.store.get(ident)
-            validate_host_plan({key: run['plan'][key] for key in ('summary', 'steps')})
-            if all(run.get('stepResults', {}).get(step['id'], {}).get('status') in DONE for step in run['plan']['steps']):
+            autonomous = run.get('agentLoopVersion') == 3
+            raw_plan = {key: run['plan'][key] for key in ('summary', 'steps')}
+            if autonomous:
+                validate_action_plan(raw_plan, 'local')
+            else:
+                validate_host_plan(raw_plan)
+            if not autonomous and all(run.get('stepResults', {}).get(step['id'], {}).get('status') in DONE for step in run['plan']['steps']):
                 self.store.update(ident, lambda value: value.update(analysisDone=True, healthDone=True))
                 return True
             selected = select_step(self.store, self.assistant, ident, self.tools.capabilities())
             if selected is None:
                 return False
+            if autonomous and selected == AGENT_DONE:
+                self.store.update(ident, lambda value: value.update(analysisDone=True, healthDone=True))
+                return True
             run = self.store.get(ident)
-            step = next((step for step in eligible_steps(run['plan'], run.get('stepResults', {})) if step['id'] == selected), None)
+            step = next((step for step in (ready_actions if autonomous else eligible_steps)(run['plan'], run.get('stepResults', {})) if step['id'] == selected), None)
             if step is None:
                 raise ValueError('中心选择了未就绪的主机检查')
             if not self.active(ident):

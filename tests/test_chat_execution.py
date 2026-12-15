@@ -13,6 +13,7 @@ from tracegrid.model.assistant import EvidenceAssistant
 from tracegrid.model.responses import ModelError
 from tracegrid.model.routing import REFUSAL
 from tracegrid.storage.runs import RunStore
+from tracegrid.domain.scope import DEFAULT_TCP_PORTS
 from tracegrid.tools.system_commands import execute_command, OUTPUT_LIMIT
 
 
@@ -111,7 +112,7 @@ class ChatExecutionTests(unittest.TestCase):
         result = self.chat(model, '请扫描 192.168.40.0/24，发现设备并体检')
         child = result['startedRuns'][0]
         self.assertEqual(child['request']['scope'], '192.168.40.0/24')
-        self.assertEqual(len(child['request']['ports']), 32)
+        self.assertEqual(child['request']['ports'], DEFAULT_TCP_PORTS)
         self.assertTrue(child['request']['analyze'])
         self.assertIn('扫描', child['request']['note'])
         with patch.object(self.runtime.network, 'execute', return_value=False) as execute:

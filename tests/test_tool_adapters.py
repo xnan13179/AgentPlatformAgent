@@ -89,7 +89,8 @@ class AdapterTests(unittest.TestCase):
         self.assertIn('naabu_discovery', [step['tool'] for step in plan['steps']])
         self.assertIn('nuclei_baseline', [s['tool'] for s in plan['steps']])
         tcp = next(s['id'] for s in plan['steps'] if s['tool'] == 'tcp_connect')
-        self.assertIn(tcp, next(s['dependsOn'] for s in plan['steps'] if s['tool'] == 'nuclei_baseline'))
+        self.assertLess([s['tool'] for s in plan['steps']].index('tcp_connect'),
+                        [s['tool'] for s in plan['steps']].index('nuclei_baseline'))
 
 
 if __name__ == '__main__':

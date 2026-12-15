@@ -73,7 +73,7 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(len(links), 1)
         self.assertIn('非物理', links[0]['label'])
         self.assertTrue(any(e['method'] == 'http_headers' for e in run['evidence']))
-        assessment = next(op['assessment'] for op in run['operations'] if op.get('assessment'))
+        assessment = next(op['assessment'] for op in reversed(run['operations']) if op.get('assessment'))
         self.assertEqual(assessment['coverage'], 'service-baseline')
         self.assertEqual(len(assessment['checks']), 4)  # HTTP and HTTPS each have a distinct observation
         self.assertFalse(any(f['verified'] for f in assessment['findings']))
@@ -148,7 +148,8 @@ class NetworkTests(unittest.TestCase):
             self.assertNotIn('--script', args)
             self.assertEqual(args[-1], '127.0.0.1/32')
             self.assertIn('-sV', args)
-            self.assertIn('--version-light', args)
+            self.assertIn('--version-intensity', args)
+            self.assertEqual(args[args.index('--version-intensity') + 1], '7')
             Path(args[args.index('-oX') + 1]).write_text('<nmaprun/>')
             return type('Result', (), {'returncode': 0})()
         with patch('tracegrid.tools.network.nmap.resolve_binary', return_value='fixture-nmap'), patch('tracegrid.tools.network.nmap.subprocess.run', side_effect=run):

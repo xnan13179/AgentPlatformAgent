@@ -8,6 +8,7 @@ from ..application.operations import evidence, operation
 from ..domain.scope import validate_request
 from ..domain.network.plan import validate_plan
 from ..domain.host_plan import validate_host_plan
+from ..domain.agent_actions import validate_action_plan, DONE as AGENT_DONE
 from ..tools.host_actions import HostActions
 from ..domain.run_state import retryable
 from ..domain.network.scopes import interface_scopes, contains_scope
@@ -31,7 +32,7 @@ class Collector:
         self.runtime = runtime or executor_runtime(self.store, choose_step=self._choose_step)
         if isinstance(self.runtime.assistant, CenterPlan) and self.runtime.assistant.chooser is None:
             self.runtime.assistant.chooser = self._choose_step
-        self.describe = describe or (lambda: {'version': '0.4.0', 'agentLoopVersion': 2, 'network': local_interfaces(),
+        self.describe = describe or (lambda: {'version': '0.5.0', 'agentLoopVersion': 3, 'network': local_interfaces(),
                                               'networkTools': capabilities(), 'hostTools': HostActions().capabilities(), 'execution': execution_identity()})
         self.read_network = (lambda: describe().get('network', {})) if describe else local_interfaces
         self.pending = RunStore(Path(settings.data_dir).parent / (Path(settings.data_dir).name + '-dispatch'))
@@ -61,9 +62,13 @@ class Collector:
             raise ValueError('任务参数必须规范化且禁止在采集端调用模型')
         if mode == 'network' or mode == 'local' and assignment.get('agentLoop'):
             plan = assignment.get('plan') or {}
-            (validate_host_plan if mode == 'local' else validate_plan)({key: plan[key] for key in ('summary', 'steps')})
-            if plan.get('source') != 'model':
-                raise ValueError('采集端只接受真实模型生成的计划；不会运行基线回退')
+            raw_plan = {key: plan[key] for key in ('summary', 'steps')}
+            if assignment.get('agentLoopVersion') == 3:
+                validate_action_plan(raw_plan, mode)
+            else:
+                (validate_host_plan if mode == 'local' else validate_plan)(raw_plan)
+            if plan.get('source') not in ('model', 'user'):
+                raise ValueError('采集端只接受模型或用户显式指定的计划；不会运行基线回退')
 
     def _accept(self, assignment):
         self._validate(assignment)
@@ -83,7 +88,8 @@ class Collector:
             request = assignment['executionRequest']
             run = {'id': ident, 'revision': 1, 'status': 'paused', 'phase': 'collecting', 'createdAt': '',
                    'request': request, 'operations': [], 'evidence': [], 'processed': 0, 'total': 0,
-                   'analysisDone': False, 'summary': '', 'error': '', 'agentLoop': assignment.get('agentLoop', False)}
+                   'analysisDone': False, 'summary': '', 'error': '', 'agentLoop': assignment.get('agentLoop', False),
+                   'agentLoopVersion': assignment.get('agentLoopVersion', 2)}
             if request['mode'] in ('local', 'diagnostic'):
                 run['total'] = 1
             elif request['mode'] == 'tcp':
@@ -99,27 +105,64 @@ class Collector:
         if run['status'] != 'running':
             return None
         try:
-            decision = self.transport.request('runs/' + ident + '/decision', {
-                'leaseToken': delivery['assignment']['leaseToken'], 'snapshot': run}, timeout=110)
+            while self.store.get(ident)['status'] == 'running':
+                if self.store.get(ident).get('pendingReplan'):
+                    from ..application.network_workflow import apply_replan
+                    apply_replan(self.store, ident)
+                decision = self.transport.request('runs/' + ident + '/decision', {
+                    'leaseToken': delivery['assignment']['leaseToken'], 'snapshot': self.store.get(ident),
+                    'async': run.get('agentLoopVersion') == 3},
+                    timeout=210)
+                if decision.get('replanRequired') and decision.get('plan'):
+                    proposed = decision['plan']
+                    validate_action_plan({key: proposed[key] for key in ('summary', 'steps')}, run['request']['mode'])
+                    current = self.store.get(ident)
+                    if any(step not in proposed['steps'] for step in current['plan']['steps']
+                           if current.get('stepResults', {}).get(step['id'], {}).get('status')):
+                        raise ValueError('新要求不能删除已执行动作或证据')
+                    self.store.update(ident, lambda value: value.update(plan=proposed, total=len(proposed['steps']), pendingReplan=True))
+                    continue
+                if self.store.get(ident).get('pendingReplan'):
+                    continue  # Publish the new boundary before accepting an older decision.
+                if not decision.get('pending'):
+                    break
+                time.sleep(1)
+            else:
+                return None
         except Exception:
             # Decision transport outage must not drop evidence or spin an unbounded relaunch loop.
             self.store.update(ident, lambda value: value.update(status='paused', error='中心决策暂不可用；已有证据保留，连接恢复后继续。') if value['status'] == 'running' else None)
             return None
+        run = self.store.get(ident)
         if decision.get('deferred'):
             self.store.update(ident, lambda value: value.update(status='paused', error=decision.get('reason', ''),
                                                                blockedBy=decision.get('blockedBy', '')) if value['status'] == 'running' else None)
             return None
         if decision.get('done'):
+            if run.get('agentLoopVersion') == 3 and decision.get('source') in ('model', 'user'):
+                if any(state.get('status') not in ('completed', 'partial', 'skipped') for state in run.get('stepResults', {}).values()):
+                    raise ValueError('智能体返回结束时仍有未完成动作')
+                def finish(value):
+                    value['agentFinished'] = True
+                    prefix = '用户自选 · 结束检查' if decision.get('source') == 'user' else 'AI 判断 · 结束检查'
+                    item = operation(value, prefix, decision.get('reason', '已完成本轮目标'))
+                    item['source'] = '控制中心 · 用户自选执行' if decision.get('source') == 'user' else '控制中心 · AI 工具决策'
+                self.store.update(ident, finish)
+                return AGENT_DONE
             raise ValueError('中心返回完成但本地仍有待执行操作；保留证据并停止')
         if self.store.get(ident)['status'] != 'running':
             return None
-        if decision.get('source') != 'model':
-            self.store.update(ident, lambda value: value.update(status='paused', error='中心未返回有效 AI 决策；未执行工具。'))
+        if decision.get('source') not in ('model', 'user'):
+            self.store.update(ident, lambda value: value.update(status='paused', error='中心未返回有效决策；未执行工具。'))
             return None
         if decision.get('plan'):
             proposed = decision['plan']
-            validator = validate_host_plan if run['request']['mode'] == 'local' else validate_plan
-            validator({key: proposed[key] for key in ('summary', 'steps')})
+            raw_plan = {key: proposed[key] for key in ('summary', 'steps')}
+            if run.get('agentLoopVersion') == 3:
+                validate_action_plan(raw_plan, run['request']['mode'])
+            else:
+                validator = validate_host_plan if run['request']['mode'] == 'local' else validate_plan
+                validator(raw_plan)
             for step in run['plan']['steps']:
                 if run.get('stepResults', {}).get(step['id'], {}).get('status') and step not in proposed['steps']:
                     raise ValueError('新计划不可删除或更改已执行操作')
@@ -132,8 +175,9 @@ class Collector:
                 from ..domain.network.plan import SPECS
                 host_names = {item['id']: item['name'] for item in self.runtime.host.tools.capabilities()}
                 label = SPECS.get(name, ('主机体检', host_names.get(name, name)))[1]
-                item = operation(value, 'AI 决策 · ' + label, decision['reason'])
-                item['source'] = '控制中心 · AI 工具决策'
+                manual = decision.get('source') == 'user'
+                item = operation(value, ('用户指定 · ' if manual else 'AI 决策 · ') + label, decision['reason'])
+                item['source'] = '控制中心 · 用户自选执行' if manual else '控制中心 · AI 工具决策'
         self.store.update(ident, save)
         return decision['stepId']
 
@@ -142,12 +186,19 @@ class Collector:
         run = self.store.get(ident)
         delivery = self.pending.get(ident)
         desired = assignment['desiredStatus']
+        steering = assignment.get('steeringVersion') or 0
+        if steering > delivery.get('steeringVersion', 0):
+            def replan(value):
+                if value.get('agentLoopVersion') == 3:
+                    value.update(pendingReplan=True, steeringVersion=steering)
+            self.store.update(ident, replan)
+            self.pending.update(ident, lambda value: value.update(steeringVersion=steering))
         if assignment['commandVersion'] <= delivery['commandVersion'] and not delivery.get('recovered'):
             # After process restart RunStore pauses unfinished work; continue only with center permission.
             if run['status'] != 'paused' or desired != 'running':
                 return
         starting = desired == 'running' and (run['status'] == 'paused' or retryable(run))
-        if starting and run['request']['mode'] in ('network', 'tcp'):
+        if starting and run['request']['mode'] in ('network', 'tcp') and not run['request'].get('external'):
             current_network = self.read_network()
             current_scopes = interface_scopes(current_network)
             if not contains_scope(current_scopes, run['request']['scope']):
@@ -203,7 +254,8 @@ class Collector:
         reply = self.transport.request('runs/' + ident + '/report', {'leaseToken': delivery['assignment']['leaseToken'], 'snapshot': run})
         self.pending.update(ident, lambda value: value.update(ackedRevision=reply['ackRevision'],
             status='acknowledged' if run['status'] in ('completed', 'partial', 'cancelled', 'failed') else 'stored'))
-        assignment = {**delivery['assignment'], 'desiredStatus': reply['desiredStatus'], 'commandVersion': reply['commandVersion']}
+        assignment = {**delivery['assignment'], 'desiredStatus': reply['desiredStatus'], 'commandVersion': reply['commandVersion'],
+                      'steeringVersion': reply.get('steeringVersion', 0)}
         self._control(assignment)
 
     def tick(self):
@@ -214,14 +266,22 @@ class Collector:
         elif time.monotonic() - self.network_checked_at >= 10:
             self.describe_cache['network'] = self.read_network()
             self.network_checked_at = time.monotonic()
-        self.transport.request('heartbeat', {**self.describe_cache, 'protocolVersion': 1})
+        self.transport.request('heartbeat', {**self.describe_cache, 'protocolVersion': 1, 'parallelTasks': True})
         self.ticks += 1
-        for delivery in self.pending.runs.values():
+        deliveries = list(self.pending.runs.values())
+        for delivery in deliveries:
             if delivery['status'] != 'acknowledged':
-                self._report(self.pending.get(delivery['id']))
-        assignment = self.transport.request('claim', {})['assignment']
-        if assignment:
+                try:
+                    self._report(self.pending.get(delivery['id']))
+                except Exception as error:
+                    print('Task sync deferred (' + type(error).__name__ + '); other tasks continue.', flush=True)
+        known = {delivery['id'] for delivery in self.pending.runs.values() if delivery['status'] != 'acknowledged'}
+        while True:
+            assignment = self.transport.request('claim', {'knownRunIds': sorted(known)})['assignment']
+            if not assignment or assignment['id'] in known:
+                break  # An older center can keep returning the first lease; never spin on it.
             self._accept(assignment)
+            known.add(assignment['id'])
             self._control(assignment)
             self._report(self.pending.get(assignment['id']))
 

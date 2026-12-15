@@ -30,15 +30,16 @@
 | 服务体检 | tls_certificate | 自有 TLS 库接口，证书信任、IP 匹配与时效；不是全密码套件审计 |
 | 服务识别 | device_identity / nmap_smb_identity | HTTP/IPP 属性、SMB 系统声明，类型与角色分开保留 |
 | 服务体检 | nuclei_checks | 模型为已观测 IP/端口选择项目模板 ID；具体配置问题、影响、建议与证据 |
+| 服务体检 | service_audit | Redis、Memcached、MongoDB、Elasticsearch/OpenSearch、Docker 实际协议元数据访问控制检查，不读取业务记录或执行管理写操作 |
 | 服务体检 | nuclei_baseline | 项目 SDK，嵌入 HEAD-only 配置规则；匹配是复核项，无匹配为未知 |
 | 风险分析 | exposure_review | 确定性暴露面规则 + 服务体检汇总 + 输入证据引用 |
 | 主机体检 | windows-health / linux-health | 独立本机 Skill，配置、账号、补丁等读数；Linux 可选 Lynis |
 
 ## 计划与恢复
 
-新采集端通过 `agentLoopVersion=2` 声明决策闭环能力，同时上报 hostTools。网络与主机任务的下一项选择由中心 AI 返回，采集端重新检查依赖。发现阶段优先、风险复核最后；发现结束以及每项服务结果回传后，模型调整尚未执行的检查。每种工具至多一次，步骤内部按保存游标处理多批目标。缺少模型或中心决策不可达时保留当前结果并暂停；旧任务保留兼容恢复，新任务没有固定计划回退。短期状态、同地点历史摘要及扩展边界见 [智能体架构](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/agent-architecture.md)。
+新任务使用 `agentLoopVersion=3`，采集端上报工具能力。中心 AI 根据目标和每轮结果选择工具、补查、更换方法、询问用户或结束，不固定发现与风险复核顺序；步骤内部按保存游标处理多批目标。缺少有效模型决策时保留当前结果并暂停；旧任务保留兼容恢复，新任务没有固定计划回退。短期状态、同地点历史摘要及扩展边界见 [智能体架构](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/agent-architecture.md)。
 
-`domain/network/plan.py` 是工具语义和依赖约束；中心模型负责目标到计划与后续重规划。模型不能指定额外目标或端口。ARP、Nmap、ICMP、UDP 设备查询和 TCP 是最低独立覆盖要求，校验器保留这些路径；这不是模型失败后的执行回退，没有有效 AI 决策不会执行它们。Naabu、ZMap 按需补充，大网段分批执行。模型可选择 response_verify 补充独立 TCP/ICMP/UDP 复核。
+`domain/network/plan.py` 定义工具语义和执行边界；中心模型负责拆解目标与后续动作，不能扩大任务目标或端口。ARP、Nmap、ICMP、TCP、UDP、Naabu、ZMap 等由 AI 按结果择用，不要求全部运行。模型可选择 response_verify 补充独立 TCP/ICMP/UDP 复核；轻度与深度字段当前使用同一套能力。
 
 `application/network_workflow.py` 保存计划来源、每步单元、游标、失败计数和原子输出。暂停/取消在当前单元返回后停止，返回证据仍保存；恢复跳过已保存单元。模型规划或决策无效时暂停，不自动选取第一项工具；可选工具缺失/权限不足/超时有独立记录。Nmap 深入检查放在 `tools/network/nse.py`，只允许固定脚本，结果判定在 `domain/network/nse_review.py`，不会执行任意脚本或漏洞利用。
 
@@ -46,7 +47,7 @@ SDK 与 CLI 调用放在 `tools/network/`；结果规则放在 `domain/network/`
 
 ## 覆盖与后续接入的边界
 
-本轮网络计划支持 RFC1918/回环 IPv4，网段任务每次最多 16,384 地址、32 TCP 端口；单独 TCP 模式仍限 256 地址。端口可达不是漏洞验证；服务 Banner 是对端声明。没有主机凭证时，不把远端 Windows/Linux 的补丁和本机配置当作已检查。
+内网任务支持 RFC1918/回环 IPv4，外网任务使用中心固定的 IPv4 目标；网段任务每次最多 16,384 个地址，默认 160 个常见 TCP 端口、显式请求最多 1,024 个，按批执行；单独 TCP 模式仍限 256 个地址。HTTP/HTTPS 网址保留指定协议和端口，同时覆盖常见端口。端口可达不是漏洞验证；服务 Banner 是对端声明。没有主机凭证时，不把远端 Windows/Linux 的补丁和本机配置当作已检查。
 
 为研究扩展方式，对照了 [Nmap 主机发现](https://nmap.org/book/man-host-discovery.html)、[服务检测](https://nmap.org/book/man-version-detection.html)、[XML 输出](https://nmap.org/book/output-formats-xml-output.html)、[Naabu](https://github.com/projectdiscovery/naabu)、[Nuclei SDK](https://github.com/projectdiscovery/nuclei/tree/dev/lib)、[ZMap](https://github.com/zmap/zmap)、[Lynis](https://cisofy.com/documentation/lynis/)。选择 SDK + 自有协议代码 + 独立源码工具适配，兼顾跨平台与工具能力。
 
@@ -58,7 +59,7 @@ SDK 与 CLI 调用放在 `tools/network/`；结果规则放在 `domain/network/`
 
 `domain/network/batches.py` 将 ICMP/TCP 任务拆成每批最多 64 个地址，`application/network_execution.py` 最多 32 个并发地址。Nmap/Naabu/ZMap 外部发现每次最多 /25。对 /19 的主机地址覆盖为 8,190，排除最外层网络和广播地址，保留中间 /24 边界上的合法主机地址。每批结果持久化后推进游标，暂停/取消保留当前批次结果。
 
-Nmap 每次最多四个 /25 子进程并行，每进程限制 128 次/秒；`-sT -Pn -p <请求端口>` 不以 Ping 作为前置，超时后保留已完整输出的主机和错误诊断。额外 `nmap_host_probes` 使用 `-sn` 独立发送多种原始探测，不作为 TCP 扫描的目标过滤器；当前 Windows 普通权限或缺少 Npcap 时跳过。`reason=user-set` 且无实际回应的地址不会登记。默认 32 个 TCP 端口，用户修改端口后不追加授权外端口。UDP 清单为 `udpPorts`，默认 `[137,1900,3702,5353]`，`[]` 可关闭；不把 UDP 服务混进后续 TCP 体检目标。
+Nmap 每次最多四个 /25 子进程并行，每进程限制 128 次/秒；`-sT -Pn -p <请求端口>` 不以 Ping 作为前置，超时后保留已完整输出的主机和错误诊断。额外 `nmap_host_probes` 使用 `-sn` 独立发送多种原始探测，不作为 TCP 扫描的目标过滤器；当前 Windows 普通权限或缺少 Npcap 时跳过。`reason=user-set` 且无实际回应的地址不会登记。默认 160 个 TCP 端口，覆盖管理、Web、邮件、身份、数据库、中间件、容器和存储服务；单任务最多 1,024 个 TCP 端口，用户修改端口后不追加授权外端口。UDP 清单为 `udpPorts`，默认 `[137,1900,3702,5353]`，`[]` 可关闭；不把 UDP 服务混进后续 TCP 体检目标。
 
 `tools/network/arp.py`、`udp_discovery.py`、`local_discovery.py`、`ws_discovery.py`、`dns_inventory.py`、`host_probes.py`、`nmap.py` 分离协议和工具。ARP 只限直连网段；Windows SendARP 可能从缓存返回。设备多播绑定实际来源 IP 和网卡，TTL=1；授权 /32 或实际 /19 的局部 /24 不会向整条链路广播。WSD 响应必须关联查询 MessageID，XML 禁止实体，XAddrs 仅作声明元数据；不抓取 SSDP LOCATION、不使用默认 SNMP community。实现对照 [WS-Discovery 1.1](https://docs.oasis-open.org/ws-dd/discovery/1.1/os/wsdd-discovery-1.1-spec-os.html)、[mDNS](https://www.rfc-editor.org/rfc/rfc6762)。防火墙、交换机/WLAN 客户端隔离、跨 VLAN 路由和部署位置都可能影响结果，工具未证实时不直接归因。
 

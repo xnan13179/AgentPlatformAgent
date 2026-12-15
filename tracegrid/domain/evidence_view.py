@@ -62,6 +62,13 @@ def evidence_view(method, record, focus=None):
             limits.append('协议响应只表示本次探测可达，不代表物理直连、完整资产清单或安全结论。')
         if not hosts:
             limits.append('本次未记录到资源；不能据此认定网段内没有其他设备。')
+    if method == 'passive_subdomain_discovery':
+        fact('公开情报源', f"{record.get('sourcesSucceeded', 0)}/{len(record.get('sources', {}))} 个完成")
+        fact('发现域名', record.get('namesFound', 0))
+        fact('解析到 IPv4 的域名', record.get('resolvedNames', 0))
+        for source, result in record.get('sources', {}).items():
+            fact('来源 · ' + source, f"{result.get('status')}；{result.get('namesFound', 0)} 个域名" if result.get('status') == 'completed' else result.get('reason', '查询失败'))
+        limits.append('公开情报源和 DNS 只提供候选名称/IP，不代表当前在线，也未证明其属于用户组织；主动检查仍受任务授权范围约束。')
     if record.get('profile') == 'response-verification':
         state = record.get('verificationState')
         labels = {'responded': '收到实际协议响应', 'no_response': '已完成复核，本次未收到响应',
@@ -79,12 +86,55 @@ def evidence_view(method, record, focus=None):
         for name, value in record.get('headers', {}).items():
             observations.append(f'{name}：{value}')
         limits.append('响应头和 Server 字段为对端返回内容，不等于服务身份或漏洞验证。')
+    if record.get('versionIntensity') is not None:
+        fact('服务识别强度', record['versionIntensity'])
+    if method == 'web_audit':
+        fact('HTTP 请求数', record.get('requestCount'))
+        observations.extend(item['title'] + '：' + item['detail'] for item in record.get('checks', []))
+        limits.append('仅检查记录的页面与元数据路径，不读取或保存业务内容、Cookie 值和敏感文件原文。')
+        if record.get('tlsIdentity') == 'not-validated':
+            limits.append('Web 内容观察未验证 TLS 身份，证书可信状态以独立证书检查为准。')
+    if method == 'service_audit':
+        fact('响应协议', record.get('protocol'))
+        observations.extend(item['title'] + '：' + item['detail'] for item in record.get('checks', []))
+        limits.append('访问控制结论只适用于记录的元数据请求；未读取业务记录，也未验证写入或管理权限。')
+    if method == 'service_fingerprint':
+        services = record.get('services', [])
+        fact('识别服务数', len(services))
+        for svc in services[:12]:
+            apps = '、'.join(svc.get('webApps', [])[:4])
+            desc = f"TCP/{svc.get('port')} · {svc.get('service', 'unknown')}"
+            if svc.get('product'):
+                desc += f" ({svc['product']} {svc.get('version', '')})".strip()
+            if apps:
+                desc += f" · 组件 {apps}"
+            if svc.get('title'):
+                desc += f" · 标题 {svc['title']}"
+            if svc.get('faviconHash') is not None:
+                desc += f" · Favicon {svc['faviconHash']}"
+            if svc.get('tlsCert', {}).get('commonName'):
+                desc += f" · 证书 CN={svc['tlsCert']['commonName']}"
+            observations.append(desc)
+        limits.append('指纹与组件信息来自协议 Banner、HTTP 响应特征、Favicon 哈希与 TLS 证书元数据匹配，不等于漏洞确认。')
+    if method in ('js_audit', 'service_auth_audit', 'app_exposure_audit', 'dir_audit', 'web_posture_audit', 'domain_intel'):
+        if record.get('protocol'):
+            fact('审计协议', record.get('protocol'))
+        if record.get('endpoints'):
+            fact('提取接口数', len(record['endpoints']))
+        if record.get('discoveredPaths'):
+            fact('发现有效路径', len(record['discoveredPaths']))
+            observations.extend(f"{p['path']} (HTTP {p['httpStatus']} · {p['category']})" for p in record['discoveredPaths'][:10])
+        if record.get('cdn', {}).get('detected'):
+            fact('CDN / 边缘防护', record['cdn'].get('vendor'))
+        observations.extend(item['title'] + '：' + item['detail'] for item in record.get('checks', []))
+        limits.append('专项核查仅执行授权范围内的只读检查，不保存明文凭据，未命中不代表绝对安全。')
     if method == 'tls_certificate' and record.get('available'):
-        fact('证书校验', '按 IP 与系统信任库验证通过' if record.get('verifiedForIp') else '未通过，需要复核')
+        identity = record.get('serverName') or 'IP'
+        fact('证书校验', f'按 {identity} 与系统信任库验证通过' if record.get('verifiedForIp') else '未通过，需要复核')
         fact('协商协议', record.get('protocol'))
         fact('到期时间', record.get('expiresAt'))
         fact('剩余天数', record.get('daysRemaining'))
-        limits.append('私有 CA、域名证书和 SNI 差异可能影响按 IP 验证；未进行破坏性测试。')
+        limits.append('证书结果仅适用于本次名称和系统信任库；未进行破坏性测试。')
     if record.get('banner'):
         fact('协议声明', record['banner'])
         limits.append('Banner 为对端声明，未据此检查账号、配置或漏洞。')

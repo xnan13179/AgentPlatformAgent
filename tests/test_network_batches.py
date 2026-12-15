@@ -103,13 +103,12 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(record['positiveRecords'][0]['target'], '10.0.0.64')
         self.assertEqual(len(run['evidence'][0]['record']['records']), 64)  # raw history remains intact
 
-    def test_neighbor_refresh_is_scheduled_after_active_discovery(self):
+    def test_plan_validation_does_not_inject_unselected_tools(self):
         plan = validate_plan({'summary': 'fixture', 'steps': [
             {'id': 'tcp', 'tool': 'tcp_connect', 'dependsOn': [], 'reason': 'fixture'},
             {'id': 'review', 'tool': 'exposure_review', 'dependsOn': [], 'reason': 'fixture'}]})
         tools = [step['tool'] for step in plan['steps']]
-        self.assertLess(tools.index('tcp_connect'), tools.index('neighbor_refresh'))
-        self.assertLess(tools.index('neighbor_refresh'), tools.index('exposure_review'))
+        self.assertEqual(tools, ['tcp_connect', 'exposure_review'])
 
     def test_large_network_workflow_reaches_hosts_in_later_batches_and_reports_progress(self):
         class Tools:

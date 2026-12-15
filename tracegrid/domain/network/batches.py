@@ -10,10 +10,11 @@ def discovery_scopes(scope):
     return [str(part) for part in network.subnets(new_prefix=DISCOVERY_PREFIX)] if network.prefixlen < DISCOVERY_PREFIX else [str(network)]
 
 
-def scanner_units(scope):
+def scanner_units(scope, ports=None):
     scopes = discovery_scopes(scope)
-    return [{'target': None, 'ports': [], 'scopes': scopes[index:index + 4]}
-            for index in range(0, len(scopes), 4)]
+    batches = [ports[index:index + 32] for index in range(0, len(ports), 32)] if ports else [[]]
+    return [{'target': None, 'ports': batch, 'scopes': scopes[index:index + 4]}
+            for batch in batches for index in range(0, len(scopes), 4)]
 
 
 def host_units(scope, ports):

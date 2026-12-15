@@ -34,19 +34,18 @@ class MultiDiscoveryTests(unittest.TestCase):
 
     def test_default_ports_cover_devices_databases_windows_and_explicit_udp(self):
         request = self.request()
-        self.assertEqual(len(DEFAULT_TCP_PORTS), 32)
+        self.assertEqual(request['ports'], DEFAULT_TCP_PORTS)
         self.assertTrue({135, 445, 1433, 3306, 3389, 5432, 631, 9100}.issubset(request['ports']))
         self.assertEqual(request['udpPorts'], [137, 1900, 3702, 5353])
         self.assertEqual(self.request(udpPorts=[])['udpPorts'], [])
         with self.assertRaises(ValueError): self.request(udpPorts=[161])
 
-    def test_model_cannot_omit_independent_discovery_paths_even_for_large_prefix(self):
+    def test_plan_validation_preserves_only_tools_selected_for_the_task(self):
         plan = validate_plan({'summary': 'fixture', 'steps': [
             {'id': 'tcp', 'tool': 'tcp_connect', 'dependsOn': [], 'reason': 'fixture'},
             {'id': 'risk', 'tool': 'exposure_review', 'dependsOn': [], 'reason': 'fixture'}]})
         tools = [step['tool'] for step in plan['steps']]
-        self.assertTrue({'arp_probe', 'nmap_discovery', 'udp_discovery', 'icmp_echo'}.issubset(tools))
-        self.assertTrue(all(tools.index(tool) < tools.index('exposure_review') for tool in ('arp_probe', 'nmap_discovery', 'udp_discovery')))
+        self.assertEqual(tools, ['tcp_connect', 'exposure_review'])
 
     def test_nmap_pn_requires_real_reply_including_collapsed_closed_ports(self):
         opened = '<port protocol="tcp" portid="445"><state state="open"/></port>'
@@ -104,8 +103,8 @@ class MultiDiscoveryTests(unittest.TestCase):
     def test_full_discovery_port_budget_is_not_cut_short_by_fixed_host_timeout(self):
         def process(args, **kwargs):
             ports = args[args.index('-p') + 1].split(',')
-            self.assertEqual(len(ports), 32)
-            self.assertGreater(int(args[args.index('--host-timeout') + 1][:-1]), 128 * 32 / 128 * 2)
+            self.assertEqual(len(ports), len(DEFAULT_TCP_PORTS))
+            self.assertGreater(int(args[args.index('--host-timeout') + 1][:-1]), 128 * len(ports) / 128 * 2)
             self.assertEqual(args[args.index('--min-parallelism') + 1], '128')
             Path(args[args.index('-oX') + 1]).write_text('<nmaprun/>')
             return subprocess.CompletedProcess(args, 0)

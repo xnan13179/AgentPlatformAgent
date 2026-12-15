@@ -3,11 +3,12 @@ import http.client
 import re
 import ssl
 import struct
+from .services import http_connection
 
 
-def probe_identity(target, port, timeout, encrypted=False):
-    conn = http.client.HTTPSConnection(target, port, timeout=max(2, timeout), context=ssl._create_unverified_context()) if encrypted else http.client.HTTPConnection(target, port, timeout=max(2, timeout))
-    base = {'target': target, 'port': port, 'hosts': []}
+def probe_identity(target, port, timeout, encrypted=False, hostname=None):
+    conn = http_connection(target, port, max(2, timeout), encrypted, hostname, verify=False)
+    base = {'target': target, 'port': port, 'hosts': [], **({'serverName': hostname} if hostname else {})}
     try:
         if port == 631:
             def attr(tag, name, value):

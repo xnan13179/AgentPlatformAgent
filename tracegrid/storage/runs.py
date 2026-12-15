@@ -23,7 +23,7 @@ class RunStore:
 
     def _write(self, run):
         path = self.root / (run["id"] + ".json")
-        temporary = path.with_suffix(".tmp")
+        temporary = path.with_suffix(f".{threading.get_ident()}.tmp")
         temporary.write_text(json.dumps(run, ensure_ascii=False), encoding="utf-8")
         # Windows readers/antivirus can briefly hold the destination. Retry only sharing
         # failures, keeping the old JSON intact until replacement succeeds.

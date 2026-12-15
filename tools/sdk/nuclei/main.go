@@ -150,7 +150,7 @@ func execute(validate bool) error {
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println("tracegrid-nuclei-sdk v2 / nuclei v3.11.1")
+		fmt.Println("tracegrid-nuclei-sdk v3 / nuclei v3.11.1 / scoped-public-ipv4 / tcp-port-budget-1024")
 		return
 	}
 	validate := len(os.Args) == 2 && os.Args[1] == "--validate"

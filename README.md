@@ -1,10 +1,12 @@
 # AgentPlatformAgent · TraceGrid
 
-TraceGrid 采集 Agent，支持 Windows 与 Linux。执行控制中心派发的工具计划、发现网络资源和进行本机/服务体检，保留本地证据并回传；开源 SDK、扫描工具与协议探测通过独立适配器接入。
+TraceGrid 采集 Agent，支持 Windows 与 Linux，并提供 macOS 网卡读取、邻居解析和 ICMP 发现适配。执行控制中心派发的工具计划、发现网络资源和进行本机/服务体检，保留本地证据并回传；开源 SDK、扫描工具与协议探测通过独立适配器接入。
 
 Python 服务使用标准库，要求 Python 3.10+，无第三方 Python 运行依赖。可选工具需要单独构建，缺失时明确跳过。
 
 全新拉取执行 `python scripts/setup.py --tools sdk`（Linux 用 `python3`），自动创建虚拟环境并从锁定源码构建 SDK。Nmap 等完整源码构建用 `--tools all`，依赖见 [工具子系统](tools/README.md)。只用内置协议可选 `--tools none`。安装不复制开发者的 `.local`，也不启动服务；由中心生成自己的身份配置，模板在 `config/worker.example.json`。
+
+公网域名的被动子域名发现融合 Prism X（Apache-2.0）采用的多源枚举方式，以隔离适配器并行查询 crt.sh、AlienVault OTX、HackerTarget、RapidDNS、Anubis、ThreatMiner 与 Wayback Machine。来源逐一记录成功或失败，候选 IP 仍需主动探测才能确认在线；未接入需 API 凭据的情报源时，避免因外部账户配置让基本功能不可用。
 
 ## 获取代码与部署准备
 
@@ -46,6 +48,22 @@ python scripts/setup.py
 之后启动客户端，在“检查连接”中确认 Agent 在线及网段正确。连接远程中心时，直接使用该中心交付的 Agent 配置，不要另外在本机初始化一套中心。
 
 只运行内置协议采集可用 `python scripts/setup.py --tools none`，此时未构建的工具会明确跳过。`--tools sdk` 只构建 Naabu/Nuclei SDK；Windows 还需 Nmap 时运行 `python scripts/setup.py --tools all`，要求 CMake 和 Visual Studio 2022 C++ 工具链。部分原始报文模式仍取决于系统驱动与运行权限，当前进程的实际能力会报告给中心。
+
+## macOS 本地联调
+
+Server、Agent、Client 放在同级目录。先在 Server 中执行 `python3 scripts/setup.py`，再用 `.venv/bin/python scripts/bootstrap.py --worker-profile ../AgentPlatformAgent/.local/worker.json` 初始化配置并启动中心。
+
+在 Agent 根目录执行：
+
+```sh
+python3 scripts/setup.py --tools none
+.venv/bin/python scripts/check_tools.py
+.venv/bin/python -m tracegrid.worker
+```
+
+需要 Nmap 时在采集机安装并确保命令在 PATH 中，例如 `brew install nmap`；Naabu/Nuclei 仍可通过 `--tools sdk` 从源码构建。网卡使用 `ifconfig` 与默认路由读取，ARP 使用系统邻居解析，已有缓存不单独视为在线证据。macOS 不提供 Windows/Linux 本机基线检查，不支持的工具按实际能力跳过。
+
+本分支移植了 `feat/yunfan` 的 macOS 兼容改动，仍要求中心 AI 规划并逐步决策，未引入无模型固定扫描回退。开发验证在 Windows 完成，macOS 实机仍需部署后验证。
 
 ## Linux 采集点部署
 
@@ -92,13 +110,15 @@ sudo systemctl restart tracegrid-collector
 
 每个地点使用独立 Agent 身份；同身份同时只运行一个进程。同主机多实例需通过 `TRACEGRID_WORKER_CONFIG` 指定不同私有配置，并在各配置中设置不同 `dataDir`，避免共用执行游标。各地点可以使用重叠私网地址，由 `siteId/networkId` 隔离。中心新增身份后需要重启加载，客户端点击“检查连接”获取更新。
 
-每个采集点同一时间执行一个任务，不同地点可并行。Agent 定期读取实际网卡和默认路由并上报中心，客户端从中心获取当前网络。开始或恢复扫描前再次读取本机网卡核对任务范围；若网段已经变化则保留记录、明确结束该任务并继续后续队列。旧任务不会自动改写目标。正常采集链路不需要模型密钥、不调用模型。
+同一个采集 Agent 的多个会话可同时执行，不同地点也可并行，不设置任务数量上限。每个任务独立保存目标、网络工具上下文、游标和证据；暂停、等待用户或某个任务同步失败不会阻塞其他会话。单个工具仍保留原有速率与批次约束。Agent 定期读取实际网卡和默认路由并上报中心，客户端从中心获取当前网络。开始或恢复扫描前再次读取本机网卡核对任务范围；若网段已经变化则保留记录、明确结束该任务。旧任务不会自动改写目标。正常采集链路不需要模型密钥、不调用模型。更新中心与采集端后生效；旧中心仍按原有单任务协议兼容。
 
 采集状态保存于 `.local/worker-data/`，待确认派发保存于 `.local/worker-data-dispatch/`。断网保留执行记录，恢复后重传；重启后从已保存游标继续，已确认的终态回传不会重复扫描。
 
 ## 与中心协作的智能体流程
 
-采集端通过 `agentLoopVersion=2` 声明网络与主机原子检查的逐步决策能力。中心 AI 先拆解目标，再根据工具实际结果选择下一项依赖就绪的操作；发现结果及每项服务检查结果回传后，AI 重新规划剩余检查。采集端独立校验步骤、范围与端口，执行并保存证据，再请求下一次决策。新任务没有有效模型规划或决策就暂停，不回退固定扫描；恢复后沿已有证据继续。旧任务只为保留历史恢复语义而兼容，不代表新任务可绕过模型。升级时应同时更新 Server 和 Agent，旧采集端不能领取新闭环任务。
+采集端通过 `agentLoopVersion=3` 声明自主动作循环能力。新任务从空动作记录开始，中心 AI 每次根据目标、已有结果和工具状态，决定执行一个工具、询问用户或结束任务。执行器不再自动补齐扫描清单，不要求 TCP 必须先于服务检查，也不按固定阶段安排工具；同一工具可由 AI 决定再次调用。每项动作保存证据后回到中心判断，空动作列表不会自动视为完成，只有中心明确结束才完成采集。缺少信息时等待用户在客户端回答，随后沿已有进度继续。升级时同时更新 Server、Agent 和 Client；旧任务保留原有恢复方式。
+
+执行过程中可以通过聊天补充信息、调整重点或追加检查。中心下发新的要求版本，采集端在当前原子批次保存结果后，将尚未执行的批次交回 AI 重新安排；已完成证据不会删除。模型决策在中心后台执行，采集端等待期间仍同步控制指令；中转站临时故障由中心有限重试，耗尽后显示具体原因并保留游标。
 
 采集端不直接调用模型，也不需要模型密钥。它负责操作系统接口、SDK/协议工具、主机体检 Skill、执行游标和证据回传；中心负责目标分解、工具安排、短期任务状态及同地点历史摘要。模型只能选择已注册的操作，不能向采集端注入任意 shell 文本。权限来自采集进程的实际启动账号。
 
@@ -116,23 +136,23 @@ sudo systemctl restart tracegrid-collector
 
 ## 资源发现与体检
 
-网络任务读取 **Agent 部署主机** 的网卡、默认路由和真实掩码。用户选择默认私网 IP/CIDR 并填写需求后，中心确定默认端口和协议策略、将需求拆为多个原子操作，再逐步派发：
+内网任务使用 **Agent 部署主机** 的网卡、默认路由和真实掩码；外网任务使用用户输入的具体 IPv4 或由中心解析并固定的域名地址。当前轻度、深度使用同一套检查，字段仅保留兼容；以下能力由 AI 根据实际结果选择，不是必跑步骤：
 
 | 阶段 | 当前实现 |
 | --- | --- |
 | 资源发现 | ARP/邻居缓存、ICMP、TCP、Nmap、多播/广播、UDP NBNS/mDNS/SSDP/WS-Discovery、DNS 缓存与 PTR |
-| 扩展发现 | 项目 Naabu SDK、具备权限时的 Nmap 原始报文发现、Linux ZMap |
-| 补充复核 | AI 可选择 response_verify，对未响应地址独立执行较长等待的 TCP/ICMP/UDP，最多一次，不扩大网段或端口 |
-| 服务识别 | Nmap 轻量指纹、SSH Banner |
+| 扩展发现 | 项目 Naabu SDK、具备权限时的 Nmap 原始报文发现、Linux ZMap；公网域名可按需并行查询 crt.sh、AlienVault OTX、HackerTarget、RapidDNS、Anubis、ThreatMiner、Wayback Machine 并解析子域名，逐源保留成功/失败，所得地址只记为未确认在线线索 |
+| 补充复核 | AI 可选择 response_verify，对未响应地址独立执行较长等待的 TCP/ICMP/UDP，可根据结果决定再次检查，不扩大任务目标 |
+| 服务识别 | Nmap 产品/版本识别、SSH Banner |
 | 设备画像 | Nmap 产品/版本/设备声明、SMB 系统与计算机名、HTTP 标题/产品头、IPP 打印机型号；保留识别依据与推测状态 |
-| 服务体检 | HTTP 页面防护、TLS 信任/IP 匹配/时效、SSH/SMB/TLS/RDP 协议配置、Redis 信息访问、Nuclei 指定资产问题规则 |
+| 服务体检 | HTTP 页面防护、TLS 信任/IP 匹配/时效、SSH/SMB/TLS/RDP 协议配置、数据库与中间件元数据访问控制、Nuclei 指定资产问题规则 |
 | 深入服务检查 | Nmap 固定 NSE：SMB 协议/签名、SSH 算法/公钥、TLS 套件、MySQL/Redis 信息、RDP 加密协商、MS17-010 检测 |
 | 风险分析 | 确定性暴露面规则、服务检查汇总、带证据引用的 AI 解读 |
 | 本机配置体检 | Windows/Linux 独立 Skill，覆盖适用的防火墙、远程访问、账号、权限与补丁读数；Linux 可选 Lynis |
 
-ARP、Nmap、ICMP、TCP、UDP 等发现方式独立执行，不先用 Ping 结果过滤目标。发现结果合并后再做适用的服务检查。每次新建或恢复任务会刷新网卡与 DNS；切换网络不会自动改写旧任务范围。
+ARP、Nmap、ICMP、TCP、UDP 等发现方式可独立执行，不先用 Ping 结果过滤目标。AI 可直接选择明确端点进行 HTTP、TLS、SSH 等服务检查，再根据响应继续探索。每次新建或恢复内网任务会刷新网卡与 DNS；切换网络不会自动改写旧任务范围。
 
-网络工作流只接受 RFC1918/回环 IPv4，每次最多 16,384 个地址、32 个 TCP 端口；默认 UDP 设备协议端口为 `137/1900/3702/5353`，程序化请求可传空列表关闭。大网段分批处理，单独 TCP 模式限 256 个地址。完整编排、工具和协议约束见 [网络架构](docs/network-architecture.md)；本机基线见 [体检架构](docs/health-architecture.md)。
+内网任务接受 RFC1918/回环 IPv4，外网任务须显式携带 `external:true`，使用中心派发的 IPv4 地址；每次最多 16,384 个地址；默认覆盖 160 个常见 TCP 端口，显式请求可指定最多 1,024 个端口，网段分批处理。HTTP/HTTPS 网址保留指定协议和端口，同时覆盖常见端口；域名的 HTTP/TLS 和设备识别使用域名 Host/SNI，实际连接固定到任务 IP，不在采集端重新解析扩大目标。外网任务跳过本地缓存和链路广播发现；当前 Nuclei 域名适配尚不支持固定 IP 的 Host/SNI，明确跳过该项，IP 专项检查继续使用现有适配器。公网任务会识别并避开旧的仅私网 SDK：有对应 CLI 时使用 CLI，否则记录不可用并交回 AI 选择其他工具；重新构建的 SDK 通过版本标记声明公网能力。Nmap 和 Python 协议工具可直接使用。默认 UDP 设备协议端口为 `137/1900/3702/5353`。完整工具与协议约束见 [网络架构](docs/network-architecture.md)；本机基线见 [体检架构](docs/health-architecture.md)。
 
 端口可达不是漏洞验证，缓存和名称不是当前在线证明，无响应也不能证明设备不存在。网络可见范围受部署位置、路由、防火墙及 WLAN 配置影响。NSE 检测只覆盖已选脚本；不提供全量 CVE、完整 CIS/STIG、远端凭证体检、自动蜜点部署或攻击归因。TLS 密码套件枚举会反复握手，上游分类含 intrusive；由 AI 按实际服务与检查需求选择，不宣称所有检查都是被动读取。具体清单、来源与局限见 [深入体检说明](https://github.com/xnan13179/AgentPlatformServer/blob/featureLou/docs/deep-inspection.md)。
 
@@ -166,12 +186,17 @@ Linux 下使用 `.venv/bin/python`。Nmap、ZMap 和 Lynis 的源码构建、Win
 
 ## 本轮资产问题体检
 
-“问题”不限于 CVE：包括旧协议、弱算法、签名未强制、证书异常、信息暴露和访问控制问题。报告给出实际观测、可能影响、处理建议、端口与证据。保留端口暴露的分析、建议和待复核等级，与专项问题分别展示；端口复核项进入风险统计，但不能当作已确认漏洞。未检查、工具失败、未命中不会被写成资产安全。
+“问题”不限于 CVE：包括旧协议、弱算法、签名未强制、证书异常、信息暴露和访问控制问题。具体问题附检测事实、影响、修复步骤、复测方法和官方参考。保留端口暴露的分析、建议和待复核等级，与专项问题分别展示；端口复核项进入风险统计，但不能当作已确认漏洞。未检查、工具失败、未命中不会被写成资产安全。
 
 - 复用 Nmap 的 SMB/SSH/TLS/数据库/RDP 专项脚本，将实际输出分解为独立问题，保留高、中、低严重程度；MS17-010 检测保留脚本返回的 CVE，不根据端口猜 CVE。
-- 新增 `device_identity`（HTTP/IPP）和 `nmap_smb_identity`。设备类型、产品版本、型号和服务角色分开保存；Desktop 等名称归类为主机；类型冲突或依据不足默认显示电脑主机，原始可信状态保留。IPP 虚拟打印服务不直接认作实体打印机。
+- `web_audit` 统一读取实际 GET 响应、Cookie 安全属性、浏览器策略，并对照 CORS、软 404、Git/环境文件特征，按已识别产品检查状态或诊断页。轻度与深度字段不改变这些能力。页面配置部分最多 8 次限定 GET，脚本复核最多再请求 6 个同源文件；不跟随跳转，不保存正文或 Cookie 值；证书身份由独立 TLS 工具检查。
+- 智能体按任务选择 `web_audit` 时，会一并检查最多 6 个同源 JavaScript 文件的常见凭据特征；仅保存命中类型、脚本路径和摘要，不保留匹配值，也不尝试使用。结果在客户端作为“需复核”问题卡展示。脚本数量、大小受限，未命中不表示不存在泄露。
+- `service_audit` 对 Redis、Memcached、MongoDB、Elasticsearch/OpenSearch、Docker 发送实际协议请求，检查无凭据元数据访问与访问控制，记录实际返回或拒绝结果；不读取业务记录、不验证业务读写权限、不执行管理写操作。AI 根据服务和已有结果决定是否调用。
+- `device_identity`（HTTP/IPP）、`nmap_smb_identity` 和已观测 Nmap/设备发现指纹共同分类。拓扑优先按打印机、NAS、摄像头、交换机、无线 AP、网关等设备身份分组，再细分 Windows/Linux/macOS/Unix 主机及数据库、容器、Web、打印等服务角色；角色分组不等于物理设备型号。高价值系统和产品指纹不会被后续重复协议结果挤掉，每类保留简短依据；依据不足仍默认电脑主机，IPP/CUPS 虚拟打印服务不直接认作实体打印机。
 - 新增 `nuclei_checks`：本项目四个小规则分别检测 Git 元数据、目录索引、Spring Actuator 环境信息、PHP 诊断页。每项只请求目录中声明的固定路径，不读取 Git 对象、不提交打印任务，不保存响应正文或环境变量值。
 - 中心在观察服务后选择具体 `target / port / templateIds`；Agent 校验这些端点确实已发现且适用。规则目录为 `tools/sdk/nuclei/templates/catalog.json`，源码随项目和部署包迁移，SDK 构建时嵌入。
+
+Web 同源脚本检查融合 Prism X（Apache-2.0）`jsFind` 的敏感内容规则思路，补充阿里云、腾讯云、京东云、火山引擎标识、Bearer/JWT、常见代码托管令牌、Webhook、疑似硬编码凭据及私钥标记。规则只保存类型、脚本路径和摘要，不保存匹配值；采集仍限制同源脚本数量、单文件大小及总请求时间。
 
 本轮不安装 Greenbone/OpenVAS，不需要 Docker，也没有新增服务或 MCP。尚未实现 SNMP 凭证查询、全量 CVE 库、任意 Web 路径遍历和远程 SSH/WinRM 主机审计。网络检查无法替代目标主机的补丁、账号和完整配置采集。
 

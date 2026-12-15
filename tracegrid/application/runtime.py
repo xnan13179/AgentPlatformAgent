@@ -31,9 +31,6 @@ class Runtime:
     def create(self, raw):
         request = validate_request(raw)
         with self.lock:
-            if request['mode'] != 'chat' and any(run["status"] == "running" and run["request"]["requestId"] != request["requestId"]
-                   for run in self.store.runs.values()):
-                raise ValueError("已有采集任务运行，请先暂停或等待结束")
             run = {"id": str(uuid.uuid4()), "revision": 1, "status": "running", "phase": "planning", "createdAt": now(),
                    "request": request, "operations": [], "evidence": [], "processed": 0,
                    "total": 0 if request["mode"] == "chat" else 1 if request["mode"] == "local" else len(targets(request["scope"])),
@@ -47,12 +44,13 @@ class Runtime:
             return result
 
     def _launch(self, run_id):
-        existing = self.workers.get(run_id)
-        if existing and existing.is_alive():
-            return
-        worker = threading.Thread(target=self._execute, args=(run_id,), daemon=True)
-        self.workers[run_id] = worker
-        worker.start()
+        with self.lock:
+            existing = self.workers.get(run_id)
+            if existing and existing.is_alive():
+                return
+            worker = threading.Thread(target=self._execute, args=(run_id,), daemon=True)
+            self.workers[run_id] = worker
+            worker.start()
 
     def command(self, run_id, action):
         with self.lock:
@@ -63,8 +61,6 @@ class Runtime:
             if run["status"] in TERMINAL and not failed_network_retry:
                 raise ValueError("任务已经结束，请创建新任务")
             if action == "resume":
-                if any(other["id"] != run_id and other["status"] == "running" for other in self.store.runs.values()):
-                    raise ValueError("已有其他任务运行")
                 def resume(value):
                     if failed_network_retry:
                         value.setdefault('failureHistory', []).append({
@@ -207,13 +203,20 @@ class Runtime:
                         f"{label or 'Agent 执行'}阶段中断（{error_type}）；已采集证据保留，可重试失败步骤。"
                         if label else f"Agent 执行中断（{error_type}）；已采集证据保留，可重试失败步骤。"),
                         failure=details)
-            self.store.update(run_id, fail)
+            try:
+                self.store.update(run_id, fail)
+            except FileNotFoundError:
+                pass
         finally:
             with self.lock:
                 self.workers.pop(run_id, None)
                 # A resume may arrive while the old worker is still returning.
-                if not crashed and self.store.get(run_id)["status"] == "running":
-                    self._launch(run_id)
+                if not crashed:
+                    try:
+                        if self.store.get(run_id)["status"] == "running":
+                            self._launch(run_id)
+                    except (KeyError, FileNotFoundError):
+                        pass
 
     def chat(self, run_id, question):
         return self.chat_turn(run_id, question)['text']

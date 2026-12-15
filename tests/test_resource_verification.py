@@ -84,8 +84,10 @@ class VerificationTests(unittest.TestCase):
                     return {'available': True, 'status': 'completed', 'target': target, 'ports': [{'port': 80, 'status': 'closed'}]}
                 return {'available': True, 'status': 'completed', 'target': target, 'hosts': [], 'ports': []}
         plan = validate_plan({'summary': 'synthetic', 'steps': [
-            {'id': 'tcp', 'tool': 'tcp_connect', 'dependsOn': [], 'reason': 'fixture'},
-            {'id': 'review', 'tool': 'exposure_review', 'dependsOn': [], 'reason': 'fixture'}]})
+            {'id': 'neighbors', 'tool': 'neighbor_inventory', 'dependsOn': [], 'reason': 'fixture'},
+            {'id': 'tcp', 'tool': 'tcp_connect', 'dependsOn': ['neighbors'], 'reason': 'fixture'},
+            {'id': 'verify', 'tool': 'response_verify', 'dependsOn': ['tcp'], 'reason': 'fixture'},
+            {'id': 'review', 'tool': 'exposure_review', 'dependsOn': ['verify'], 'reason': 'fixture'}]})
         tools = Tools()
         with tempfile.TemporaryDirectory() as folder:
             store = RunStore(Path(folder))

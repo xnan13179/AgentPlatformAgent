@@ -4,8 +4,10 @@ import ipaddress
 
 
 def execute_unit(tools, tool, request, unit):
-    if tool in ('nuclei_checks', 'device_identity'):
-        request = {**request, 'templateIds': unit.get('templateIds', []), 'scheme': unit.get('scheme')}
+    if tool in ('nuclei_checks', 'device_identity', 'web_audit', 'http_headers', 'service_audit',
+                'service_fingerprint', 'js_audit', 'service_auth_audit', 'app_exposure_audit', 'dir_audit', 'web_posture_audit'):
+        request = {**request, 'templateIds': unit.get('templateIds', []), 'scheme': unit.get('scheme') or request.get('scheme'),
+                   'service': unit.get('service', '')}
     def collect(target):
         try:
             return tools.execute(tool, request, target, unit['ports'])
@@ -54,8 +56,13 @@ def execute_unit(tools, tool, request, unit):
         child = ipaddress.ip_network(unit['scope'])
         if not child.subnet_of(ipaddress.ip_network(request['scope'])):
             raise ValueError('子批次超出任务范围')
+        child_request = {**request, 'scope': str(child)}
+        if tool in ('nmap_discovery', 'nmap_host_probes', 'naabu_discovery', 'fast_port_discovery') and unit['ports']:
+            if any(port not in request['ports'] for port in unit['ports']):
+                raise ValueError('扫描器子批次端口超出任务范围')
+            child_request['ports'] = unit['ports']
         try:
-            return tools.execute(tool, {**request, 'scope': str(child)}, unit['target'], unit['ports'])
+            return tools.execute(tool, child_request, unit['target'], unit['ports'])
         except NotImplementedError:
             return {'available': False, 'status': 'skipped', 'scope': str(child), 'hosts': [], 'reason': '当前工具不支持此操作，已跳过；继续其他检查'}
         except Exception as error:
