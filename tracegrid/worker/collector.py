@@ -64,7 +64,7 @@ class Collector:
             plan = assignment.get('plan') or {}
             raw_plan = {key: plan[key] for key in ('summary', 'steps')}
             if assignment.get('agentLoopVersion') == 3:
-                validate_action_plan(raw_plan, mode)
+                validate_action_plan(raw_plan, mode, allow_credentials=bool(request.get('credentialAudit')))
             else:
                 (validate_host_plan if mode == 'local' else validate_plan)(raw_plan)
             if plan.get('source') not in ('model', 'user'):
