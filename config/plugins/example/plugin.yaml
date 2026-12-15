@@ -1,0 +1,33 @@
+# 示例插件：默认关闭，避免影响真实评级。改为 enabled: true 后生效。
+id: example-corp-baseline
+name: 示例企业基线
+version: 1.0.0
+enabled: false
+
+rules:
+  - id: example-internal-metrics-exposed
+    app: Example App
+    title: 示例内部监控端点暴露
+    severity: medium
+    category: 示例只读规则
+    method: GET
+    paths:
+      - /internal/status
+    bodyPatterns:
+      - '"service_status"\s*:'
+    impact: 内部运行状态接口对外可见。
+    recommendation: 将监控端点限制在受信内网访问。
+
+riskProfile:
+  id: example-risk
+  name: 示例风险分级
+  version: 1.0.0
+  severityOverrides:
+    - match:
+        category: 示例只读规则
+      severity: high
+  priority:
+    critical: 4
+    high: 3
+    medium: 2
+    low: 1

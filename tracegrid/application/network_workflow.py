@@ -237,7 +237,7 @@ class NetworkWorkflow:
                     if tool == 'response_verify':
                         record_verification(value, result, ref, unit.get('targets', []))
                     service_result = (tool in ('http_headers', 'web_audit', 'service_audit', 'tls_certificate', 'ssh_banner', 'nuclei_baseline', 'nuclei_checks',
-                                               'js_audit', 'service_auth_audit', 'app_exposure_audit', 'web_posture_audit') or tool in PROFILES and tool != 'nmap_smb_identity') and unit['target'] and unit['ports']
+                                               'js_audit', 'service_auth_audit', 'app_exposure_audit', 'web_posture_audit', 'credential_audit') or tool in PROFILES and tool != 'nmap_smb_identity') and unit['target'] and unit['ports']
                     if service_result:
                         normalized = {**result, 'target': unit['target'], 'port': unit['ports'][0]}
                         check = review_service(tool, normalized, ref)

@@ -93,18 +93,35 @@ def issues(tool, result, ref):
     elif tool == 'nuclei_checks':
         for match in result.get('matches', []):
             add(match['templateId'], match['title'], '未提供凭据的固定请求满足响应匹配条件：' + match['matchedAt'],
-                match['impact'], match['recommendation'], match['severity'], 'Web 配置与信息暴露')
+                match['impact'], match['recommendation'], match['severity'], 'Web 配置与信息暴露',
+                cves=match.get('cves') or None)
             found[-1].update(templateId=match['templateId'], templateVersion=match['version'], templateSha256=match['templateSha256'])
+            if match.get('status'):
+                found[-1]['status'] = match['status']
+            if match.get('confidence'):
+                found[-1]['confidence'] = match['confidence']
     elif tool == 'app_exposure_audit':
         for match in result.get('matches', []):
             add(match['templateId'], match['title'],
                 f"只读核查 GET {match['matchedAt']} 返回 HTTP {match.get('httpStatus', 200)} 并命中 {match.get('app', 'Web')} 暴露特征。",
                 match['impact'], match['recommendation'], match.get('severity', 'medium'), match.get('category', '配置与暴露核查'))
             found[-1].update(templateId=match['templateId'], confidence='confirmed', verified=True, status='只读规则命中')
+    elif tool == 'credential_audit':
+        for match in result.get('matches', []):
+            add(f"{match['service']}-{match['username']}", f"{match['service'].upper()} 服务接受默认口令",
+                f"{match['service'].upper()} 服务在任务授权范围内接受内置默认口令组合（用户名 {match['username']}）；密码未保存，未执行任何读写操作。",
+                '使用出厂默认口令的服务是内网横向移动的常见入口；一旦确认需要立即改密并限制来源。',
+                '立即修改默认口令为强口令，启用账户锁定策略，并把服务来源限制到受信网段。',
+                'high', '默认凭据')
+            found[-1].update(confidence='confirmed', verified=True, status='命中默认凭据，需立即处置')
+            found[-1]['remediation'] = {'steps': ['立即将该账号默认口令更换为强口令，并检查是否还有同口令的其他账号。',
+                                                   '启用失败锁定与来源限制，核对历史登录记录是否有异常来源。',
+                                                   '修复后从同一位置重复验证，应返回认证失败。'],
+                                        'verification': ['从原采集位置重试同一内置默认口令组合，应返回认证失败。',
+                                                         '使用授权业务账号确认正常业务不受影响。'],
+                                        'references': [{'title': 'CWE-798 硬编码凭据', 'url': 'https://cwe.mitre.org/data/definitions/798.html'}]}
     elif tool == 'dir_audit':
         for item in result.get('discoveredPaths', []):
-            if item.get('severity') not in ('high', 'medium'):
-                continue
             add('dir-' + re.sub(r'[^a-z0-9]+', '-', item['path'].lower()).strip('-'),
                 f"Web 敏感路径暴露：{item['path']}（{item.get('label', item.get('category', '敏感路径'))}）",
                 f"只读请求 GET {item['path']} 返回 HTTP {item['httpStatus']}（{item.get('contentLength', 0)} 字节，已排除 Soft-404 基线）；未保存敏感正文。",

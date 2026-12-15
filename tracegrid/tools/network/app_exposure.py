@@ -1,9 +1,9 @@
 """Native declarative read-only application & management-console exposure verification engine.
 
 Performs strictly non-destructive HTTP GET/HEAD response signature matching with Soft-404
-suppression across 34+ built-in enterprise rules plus optional custom JSON rules placed in
-config/rules/. Supports both fingerprint-guided selection and explicit AI-selected rule IDs
-via templateIds.
+suppression across 34+ built-in enterprise rules, optional custom JSON rules placed in
+config/rules/, and YAML plugin packs placed in config/plugins/. Supports both
+fingerprint-guided selection and explicit AI-selected rule IDs via templateIds.
 """
 import hashlib
 import http.client
@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import time
 from .services import http_connection
+from ...domain import plugins as plugin_packs
 
 MAX_RULES_PER_CALL = 16
 MAX_BODY = 32768
@@ -398,41 +399,47 @@ _ALLOWED_SEVERITIES = {'low', 'medium', 'high', 'critical'}
 
 
 def _load_custom_rules():
-    """Load optional read-only JSON rules from config/rules/*.json with strict defensive validation."""
-    if not _CUSTOM_RULES_DIR.is_dir():
-        return ()
+    """Load optional read-only rules from config/rules/*.json and config/plugins.
+
+    JSON is the legacy single-file format; YAML plugin packs are the supported
+    extension point. Both are validated defensively and only GET/HEAD rules are
+    accepted. A broken plugin is skipped by the loader and never partially used.
+    """
     loaded = []
-    for path in sorted(_CUSTOM_RULES_DIR.glob('*.json')):
-        try:
-            raw = json.loads(path.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            continue
-        items = raw if isinstance(raw, list) else [raw]
-        for item in items:
-            if not isinstance(item, dict):
+    if _CUSTOM_RULES_DIR.is_dir():
+        for path in sorted(_CUSTOM_RULES_DIR.glob('*.json')):
+            try:
+                raw = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
                 continue
-            method = str(item.get('method', 'GET')).upper()
-            if method not in ('GET', 'HEAD'):
-                continue
-            rid = str(item.get('id', '')).strip()
-            paths = [p for p in item.get('paths', []) if isinstance(p, str) and p.startswith('/')]
-            patterns = [p for p in item.get('bodyPatterns', []) if isinstance(p, str) and p]
-            if not rid or not paths or not patterns:
-                continue
-            sev = str(item.get('severity', 'medium')).lower()
-            loaded.append({
-                'id': rid[:80],
-                'app': str(item.get('app', 'Custom'))[:60],
-                'title': str(item.get('title', rid))[:140],
-                'severity': sev if sev in _ALLOWED_SEVERITIES else 'medium',
-                'category': str(item.get('category', '自定义只读规则'))[:60],
-                'method': method,
-                'paths': tuple(paths[:8]),
-                'bodyPatterns': tuple(patterns[:6]),
-                'impact': str(item.get('impact', '命中自定义只读暴露特征，需结合资产用途复核。'))[:300],
-                'recommendation': str(item.get('recommendation', '限制目标路径的访问来源并核查配置。'))[:300],
-                'custom': True,
-            })
+            items = raw if isinstance(raw, list) else [raw]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                method = str(item.get('method', 'GET')).upper()
+                if method not in ('GET', 'HEAD'):
+                    continue
+                rid = str(item.get('id', '')).strip()
+                paths = [p for p in item.get('paths', []) if isinstance(p, str) and p.startswith('/')]
+                patterns = [p for p in item.get('bodyPatterns', []) if isinstance(p, str) and p]
+                if not rid or not paths or not patterns:
+                    continue
+                sev = str(item.get('severity', 'medium')).lower()
+                loaded.append({
+                    'id': rid[:80],
+                    'app': str(item.get('app', 'Custom'))[:60],
+                    'title': str(item.get('title', rid))[:140],
+                    'severity': sev if sev in _ALLOWED_SEVERITIES else 'medium',
+                    'category': str(item.get('category', '自定义只读规则'))[:60],
+                    'method': method,
+                    'paths': tuple(paths[:8]),
+                    'bodyPatterns': tuple(patterns[:6]),
+                    'impact': str(item.get('impact', '命中自定义只读暴露特征，需结合资产用途复核。'))[:300],
+                    'recommendation': str(item.get('recommendation', '限制目标路径的访问来源并核查配置。'))[:300],
+                    'custom': True,
+                })
+    # YAML plugin packs are already validated and normalised by the domain loader.
+    loaded.extend(plugin_packs.load_plugins()['rules'])
     return tuple(loaded)
 
 
@@ -448,7 +455,8 @@ RULES_BY_ID = {rule['id']: rule for rule in RULES}
 
 def catalog():
     return [{'id': r['id'], 'app': r['app'], 'title': r['title'], 'severity': r['severity'],
-             'category': r['category'], **({'custom': True} if r.get('custom') else {})}
+             'category': r['category'], **({'custom': True} if r.get('custom') else {}),
+             **({'plugin': r['pluginId']} if r.get('pluginId') else {})}
             for r in all_rules()]
 
 

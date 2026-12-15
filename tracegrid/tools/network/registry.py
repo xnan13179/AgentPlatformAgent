@@ -26,7 +26,9 @@ from .auth_audit import service_auth_audit, SUPPORTED_PROTOCOLS as AUTH_AUDIT_PR
 from .app_exposure import app_exposure_audit, catalog as app_exposure_catalog
 from .dir_audit import dir_audit
 from .web_posture import web_posture_audit
+from .credential_audit import credential_audit
 from .sdk import supports_public
+from ...domain import plugins as plugin_packs
 import ipaddress
 import platform
 import threading
@@ -68,10 +70,19 @@ def capabilities():
             item['purpose'] = '只读探测 54 条精选 Web 敏感目录、管理入口、API 文档、调试端点与备份文件线索，内置双基线 Soft-404 抑制。'
         if item['id'] == 'app_exposure_audit':
             item['templates'] = app_exposure_catalog()
-            item['purpose'] = f'内置 {len(item["templates"])} 条企业应用与管理控制台只读暴露核查规则（支持 config/rules/*.json 自定义只读规则与 Soft-404 抑制）；支持按指纹自动匹配或指定 templateIds。'
+            packed = plugin_packs.load_plugins()
+            item['plugins'] = packed['plugins']
+            item['pluginErrors'] = packed['errors']
+            item['riskModels'] = [{'id': profile['id'], 'name': profile['name'], 'version': profile['version'],
+                                   'pluginId': profile['pluginId'],
+                                   'overrides': len(profile['severityOverrides'])}
+                                  for profile in packed['riskProfiles']]
+            item['purpose'] = f'内置 {len(item["templates"])} 条企业应用与管理控制台只读暴露核查规则（支持 config/rules/*.json 与 config/plugins/*.yaml 自定义只读规则、Soft-404 抑制）；支持按指纹自动匹配或指定 templateIds。'
         if item['id'] == 'service_auth_audit':
             item['protocols'] = list(AUTH_AUDIT_PROTOCOLS)
             item['purpose'] = '覆盖 16 类网络协议（含 Redis/Memcached/MongoDB/ZooKeeper/FTP/Telnet/VNC/SSH/SMB/RDP/WinRM/MySQL/PostgreSQL/MSSQL/Oracle/SNMP）的深度只读认证与加密姿态审计；不执行暴力破解。'
+        if item['id'] == 'credential_audit':
+            item['purpose'] = '默认口令与弱口令验证：仅 FTP/Redis/HTTP Basic，内置 ≤8 组固定弱口令组合、每组一次、1 秒限速，命中即停；默认关闭，需任务级显式授权；密码不保存。'
         if item['id'] == 'js_audit':
             item['purpose'] = '深度同源前端 JS 爬取、29 类敏感模式扫描、.js.map SourceMap 暴露检查、内网地址线索与 API/管理路径提取；脱敏记录，不保存原始密钥。'
         if item['id'] == 'service_fingerprint':
@@ -100,6 +111,7 @@ class NetworkTools:
         # Refresh for every new/resumed task; never rewrite the task's approved CIDR.
         self.external = request.get('external', False)
         self.hostname = request.get('hostname')
+        self.credential_audit = request.get('credentialAudit') is True
         with self.interface_lock:
             self.interfaces = local_interfaces()['interfaces']
         with self.dns_lock:
@@ -113,6 +125,11 @@ class NetworkTools:
                     item.update(available=False, reason='当前工具没有可用的外网执行方式，已跳过')
                 if self.hostname and item['id'] in ('nuclei_checks', 'nuclei_baseline'):
                     item.update(available=False, reason='当前 Nuclei 适配器未支持固定 IP 的域名 Host/SNI，已跳过')
+        if not getattr(self, 'credential_audit', False):
+            for item in result:
+                if item['id'] == 'credential_audit':
+                    item.update(available=False,
+                                reason='任务未勾选默认口令验证授权；该工具默认关闭，不提供给智能体选择')
         with self.dns_lock:
             if self.resolvers is None: self.resolvers = resolvers()
         if not self.resolvers:
@@ -197,6 +214,12 @@ class NetworkTools:
                 encrypted=request.get('scheme') == 'https' if request.get('scheme') else ports[0] in (443, 8443, 7443, 9443), **hostname)
         if tool == 'nuclei_checks':
             return nuclei_checks(target, ports[0], request['timeout'], request.get('templateIds', []), request.get('scheme'))
+        if tool == 'credential_audit':
+            if not getattr(self, 'credential_audit', False):
+                return {'available': False, 'status': 'skipped', 'target': target, 'port': ports[0] if ports else None,
+                        'reason': '任务未显式授权默认口令验证；按红线不执行任何登录尝试'}
+            return credential_audit(target, ports[0], request['timeout'], service=request.get('service', ''),
+                encrypted=request.get('scheme') == 'https' if request.get('scheme') else ports[0] in (443, 8443), **hostname)
         if tool == 'nuclei_baseline':
             return nuclei_baseline(target, ports[0], request['timeout'])
         if tool == 'icmp_echo':

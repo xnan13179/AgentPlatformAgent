@@ -1,5 +1,6 @@
 """Evidence-backed service review. Never maps a port or product string directly to a CVE."""
 from ..health import health_assessment
+from ..plugins import active_risk_profile, apply_risk
 from .plan import SPECS
 from .nse_review import review_scripts
 from .issues import issues, severity_of
@@ -29,6 +30,8 @@ def review_service(tool, result, ref):
         elif tool.startswith('nmap_'):
             status, detail = review_scripts(result)
     findings = issues(tool, result, ref)
+    profile = active_risk_profile()
+    findings = apply_risk(findings, profile)
     if tool != 'nuclei_baseline':
         status = 'review' if findings else 'unknown' if not result.get('available') or tool.startswith('nmap_') or tool == 'nuclei_checks' else 'pass'
         if tool == 'http_headers' and not findings:
@@ -39,14 +42,15 @@ def review_service(tool, result, ref):
             detail = '当前响应不是成功的 HTML 页面，浏览器策略检查不适用或证据不足。'
         elif tool == 'nuclei_checks':
             detail = result.get('reason', '所选规则未命中；不代表整个资产没有问题。')
-    if tool in ('web_audit', 'service_audit', 'js_audit', 'service_auth_audit', 'app_exposure_audit', 'dir_audit', 'web_posture_audit'):
+    if tool in ('web_audit', 'service_audit', 'js_audit', 'service_auth_audit', 'app_exposure_audit', 'dir_audit', 'web_posture_audit', 'credential_audit'):
         parts = result.get('checks', [])
         status = 'review' if findings else 'unknown' if not parts or any(item['status'] == 'unknown' for item in parts) else 'pass'
         detail = result.get('reason') or '；'.join(item['title'] + '：' + item['detail'] for item in parts)
     return {'findings': findings, 'id': f"{tool}-{result['port']}", 'title': SPECS[tool][1] + f" · TCP/{result['port']}",
             'status': status, 'detail': detail, 'evidence': ref,
+            **({'riskModel': f"{profile['id']}@{profile.get('version', '')}"} if profile else {}),
             **({'subchecks': [{**item, 'id': f"{tool}-{result['port']}-" + item['id'], 'evidence': ref}
-                             for item in result.get('checks', [])]} if tool in ('web_audit', 'service_audit', 'js_audit', 'service_auth_audit', 'app_exposure_audit', 'dir_audit', 'web_posture_audit') else {}),
+                             for item in result.get('checks', [])]} if tool in ('web_audit', 'service_audit', 'js_audit', 'service_auth_audit', 'app_exposure_audit', 'dir_audit', 'web_posture_audit', 'credential_audit') else {}),
             'recommendation': '结合应用用途、组织基线和原始证据复核；检测候选不等于漏洞利用成功。'}
 
 
@@ -62,4 +66,7 @@ def service_assessment(asset, checks):
     result['coverage'] = 'service-baseline'
     result['summary'] = f"服务检查 {len(displayed)} 项：通过 {sum(c['status']=='pass' for c in displayed)}，需复核 {sum(c['status']=='review' for c in displayed)}，未知 {sum(c['status']=='unknown' for c in displayed)}。仅覆盖实际返回的协议、配置与检测项目，未获取远程主机的完整配置。"
     result['source'] = '实际网络探测证据 · 服务层体检规则'
+    profile = active_risk_profile()
+    if profile:
+        result['riskModel'] = f"{profile['id']}@{profile.get('version', '')}"
     return result
