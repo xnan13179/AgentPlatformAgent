@@ -50,8 +50,12 @@ def judge(record):
 
 
 def health_assessment(asset, checks):
+    # Sub-checks come from service tools with different key sets (e.g. credential audit
+    # carries only detail/evidence). Read them defensively so one sparse check cannot
+    # abort the whole assessment.
     findings = [{'id': check['id'], 'title': check['title'], 'severity': 'medium', 'category': '主机安全配置',
-                 'description': check['detail'], 'recommendation': check['recommendation'], 'evidence': check['evidence'],
+                 'description': check.get('detail', ''), 'recommendation': check.get('recommendation', '结合原始证据复核'),
+                 'evidence': check.get('evidence'),
                  'status': '需复核', 'verified': False} for check in checks if check['status'] == 'review']
     passed = sum(check['status'] == 'pass' for check in checks)
     unknown = sum(check['status'] == 'unknown' for check in checks)
