@@ -148,6 +148,9 @@ class NetworkWorkflow:
                     known['web_posture_audit'] = known['http_headers']
                     known['service_audit'] = {2375, 2376, 6379, 6380, 11211, 9200, 27017, 27018, 27019}
                     known['service_auth_audit'] = {21, 22, 23, 139, 161, 445, 1433, 1521, 2181, 3306, 3389, 5432, 5900, 5901, 5985, 5986, 6379, 6380, 11211, 27017}
+                    # Default-credential verification covers FTP, Redis and HTTP Basic only.
+                    post_auth_ports = {21, 6379, 6380} | web_ports
+                    known['credential_audit'] = post_auth_ports
                     known.update({name: profile[0] for name, profile in PROFILES.items()})
                     protocol = {'http_headers': 'http', 'web_audit': 'http', 'js_audit': 'http',
                                 'app_exposure_audit': 'http', 'dir_audit': 'http', 'web_posture_audit': 'http',
@@ -171,6 +174,13 @@ class NetworkWorkflow:
                         units = [{'target': asset['ip'], 'ports': [port]} for asset in assets for port in asset.get('openPorts', [])
                                  if port in known[tool] or any(service.startswith(f'TCP/{port} · ') and any(name in service.lower()
                                      for name in ('redis', 'memcached', 'mongo', 'zookeeper', 'ftp', 'telnet', 'vnc', 'ssh', 'smb', 'rdp', 'winrm', 'mysql', 'postgres', 'mssql', 'oracle', 'snmp')) for service in asset.get('services', []))]
+                    if tool == 'credential_audit':
+                        # Only services the verifier can actually speak to; an empty unit list is a
+                        # recorded skip, never a fabricated attempt against an unrelated port.
+                        units = [{'target': asset['ip'], 'ports': [port]} for asset in assets for port in asset.get('openPorts', [])
+                                 if port in post_auth_ports or any(service.startswith(f'TCP/{port} · ') and (
+                                     'redis' in service.lower() or 'ftp' in service.lower() or 'http' in service.lower())
+                                     for service in asset.get('services', []))]
                 if SPECS[tool][0] in ('服务识别', '服务体检'):
                     if autonomous and step.get('targets'):
                         # The model may probe an explicit endpoint directly; TCP discovery is not mandatory.
